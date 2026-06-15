@@ -1,0 +1,38 @@
+# Agent Scan MCP Server — deployment.
+#
+# Usage:
+#   cp .env.example .env   # fill in AGENT_SCAN_API_BASE etc.
+#   docker compose up -d --build
+#
+# If the erc8004 backend runs in another compose project / container, attach
+# this service to that network (see the `networks` block at the bottom) and
+# point AGENT_SCAN_API_BASE at the backend's service name, e.g.
+#   AGENT_SCAN_API_BASE=http://erc8004-server:8779
+services:
+  agent-scan-mcp:
+    build: .
+    image: agent-scan-mcp:0.1.0
+    restart: unless-stopped
+    ports:
+      - "${PORT:-8787}:${PORT:-8787}"
+    environment:
+      AGENT_SCAN_API_BASE: ${AGENT_SCAN_API_BASE}
+      AGENT_SCAN_AUTH_TOKEN: ${AGENT_SCAN_AUTH_TOKEN:-}
+      AGENT_SCAN_ALLOWED_ORIGINS: ${AGENT_SCAN_ALLOWED_ORIGINS:-}
+      AGENT_SCAN_TRUST_PROXY: ${AGENT_SCAN_TRUST_PROXY:-0}
+      AGENT_SCAN_RATE_LIMIT: ${AGENT_SCAN_RATE_LIMIT:-60}
+      AGENT_SCAN_TIMEOUT: ${AGENT_SCAN_TIMEOUT:-10000}
+      AGENT_SCAN_SESSION_TTL_MS: ${AGENT_SCAN_SESSION_TTL_MS:-1800000}
+      PORT: ${PORT:-8787}
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:'+(process.env.PORT||8787)+'/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+
+# To reach a backend in another compose project, uncomment and set the name:
+# networks:
+#   default:
+#     name: erc8004_default
+#     external: true
