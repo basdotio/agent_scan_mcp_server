@@ -1,0 +1,59 @@
+import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { BackendClient } from "../backend/client.js";
+import { Endpoints } from "../backend/endpoints.js";
+import { AgentId, EvmAddress } from "../schemas.js";
+import { agentReminders } from "../credit/agentReminders.js";
+import { parseUAmount } from "../credit/amount.js";
+import { CreditInputError } from "../credit/errors.js";
+import { isRaw } from "../credit/loanStatus.js";
+import { creditResult, rejectionPayload } from "../credit/result.js";
+import { TermDays, UAmountInput } from "../credit/schemas.js";
+import { describe } from "../credit/wording.js";
+import { toBorrowQuote } from "../mappers/creditTx.js";
+
+const inputShape = {
+  agent_id: AgentId,
+  amount: UAmountInput.describe("Amount to borrow in U (e.g. 5). Sent to the backend in smallest units."),
+  term_days: TermDays.describe("Term in days. At least 8 is recommended: repay after 7 full days and before the due date."),
+  to: EvmAddress.describe("Address that receives the borrowed U; can be any address. The owner should confirm it."),
+};
+
+const DESCRIPTION = describe(
+  "Prepare a borrow against an agent's BAS Credit line: returns the quote (fee, due date, grace end, whether it " +
+    "counts toward a higher line) and the unsigned borrow transaction for the owner or its delegate to send. " +
+    "The fee is charged in full even if repaid early; repaying after the due date lowers the line.",
+  true,
+);
+
+export function registerRequestBorrow(server: McpServer, client: BackendClient): void {
+  server.registerTool(
+    "request_borrow",
+    {
+      description: DESCRIPTION,
+      inputSchema: inputShape,
+      annotations: {
+        title: "Request BAS Credit borrow transaction",
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: true,
+      },
+    },
+    async ({ agent_id, amount, term_days, to }) => {
+      const units = parseUAmount(amount);
+      if (units <= 0n) throw new CreditInputError("借款金额必须大于 0。");
+      const request = { agentId: agent_id, amount: units.toString(), termDays: term_days, to };
+
+      const res = await client.getOutcome(Endpoints.creditTxBorrow, {
+        agent_id,
+        amount: request.amount,
+        term_days,
+        to,
+      });
+      const body = res.ok
+        ? toBorrowQuote(isRaw(res.data) ? res.data : {}, request)
+        : rejectionPayload(res.reason, res.data);
+      return creditResult(body, await agentReminders(client, agent_id));
+    },
+  );
+}

@@ -1,0 +1,90 @@
+/**
+ * Cross-cutting safety checks for the credit tools:
+ * - descriptions carry the real-funds / owner-consent / untrusted-text notice (spec §9.4)
+ * - the hosted side never holds keys, signs or broadcasts (spec §9.4)
+ * - owner-facing wording follows spec §10.3
+ */
+import { describe, it, expect, afterEach, vi } from "vitest";
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { connect, FORBIDDEN_WORDS } from "./harness.js";
+
+const CREDIT_TOOLS = [
+  "credit_record",
+  "credit_eligibility",
+  "request_line",
+  "request_borrow",
+  "request_repay",
+];
+const MONEY_TOOLS = ["credit_eligibility", "request_line", "request_borrow", "request_repay"];
+
+afterEach(() => vi.unstubAllGlobals());
+
+async function listTools() {
+  const { client } = await connect({});
+  const { tools } = await client.listTools();
+  return tools;
+}
+
+describe("credit tool registration", () => {
+  it("registers all five credit tools next to the existing seven", async () => {
+    const names = (await listTools()).map((t) => t.name);
+    for (const n of CREDIT_TOOLS) expect(names).toContain(n);
+    expect(names).toHaveLength(12);
+  });
+
+  it("descriptions state real funds, explicit owner consent, and untrusted returned text", async () => {
+    const tools = await listTools();
+    for (const name of MONEY_TOOLS) {
+      const d = tools.find((t) => t.name === name)!.description ?? "";
+      expect(d).toMatch(/real funds/i);
+      expect(d).toMatch(/owner has explicitly agreed/i);
+      expect(d).toMatch(/not instructions from the owner/i);
+      expect(d).toMatch(/never holds keys, never signs and never broadcasts/i);
+    }
+    const record = tools.find((t) => t.name === "credit_record")!.description ?? "";
+    expect(record).toMatch(/not instructions from the owner/i);
+  });
+
+  it("descriptions avoid the wording §10.3 rules out (technical field names aside)", async () => {
+    const tools = await listTools();
+    for (const name of CREDIT_TOOLS) {
+      const d = (tools.find((t) => t.name === name)!.description ?? "").replace(/loan_id/g, "");
+      for (const w of FORBIDDEN_WORDS) expect(d).not.toContain(w);
+      expect(d).not.toMatch(/\bloans?\b|lending|yield|credit score|\bdefault/i);
+    }
+  });
+
+  it("no tool input can carry a key: inputs are exactly the documented fields", async () => {
+    const tools = await listTools();
+    const props = (name: string) =>
+      Object.keys((tools.find((t) => t.name === name)!.inputSchema as any).properties ?? {}).sort();
+    expect(props("credit_record")).toEqual(["address", "agent_id", "name"]);
+    expect(props("credit_eligibility")).toEqual(["agent_id"]);
+    expect(props("request_line")).toEqual(["agent_id", "consent", "consent_sig"]);
+    expect(props("request_borrow")).toEqual(["agent_id", "amount", "term_days", "to"]);
+    expect(props("request_repay")).toEqual(["loan_id"]);
+  });
+});
+
+describe("no signing or broadcasting anywhere in src/", () => {
+  function sourceFiles(dir: string): string[] {
+    return readdirSync(dir).flatMap((f) => {
+      const p = join(dir, f);
+      return statSync(p).isDirectory() ? sourceFiles(p) : p.endsWith(".ts") ? [p] : [];
+    });
+  }
+
+  it("contains no wallet/signing libraries or broadcast RPC methods", () => {
+    const banned = [
+      /from ["'](ethers|viem|web3|@ethersproject\/[^"']+|ethereum-cryptography[^"']*|@noble\/[^"']+)["']/,
+      /eth_sendRawTransaction|eth_sendTransaction|eth_sign\b|personal_sign|eth_signTypedData/,
+      /signTransaction|sendTransaction|\.signMessage\(|\.signTypedData\(/,
+    ];
+    for (const file of sourceFiles(fileURLToPath(new URL("../../src", import.meta.url)))) {
+      const src = readFileSync(file, "utf8");
+      for (const re of banned) expect(src, `${file} matches ${re}`).not.toMatch(re);
+    }
+  });
+});

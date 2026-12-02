@@ -1,7 +1,9 @@
 /**
  * Agent Scan MCP Server — entry point.
  *
- * Exposes 7 read-only query tools over Streamable HTTP with session management,
+ * Exposes 7 read-only query tools plus 5 BAS Credit tools (which only return
+ * unsigned transactions — no keys, no signing, no broadcasting) over
+ * Streamable HTTP with session management,
  * the standard pattern for remote MCP clients that reuse one session across
  * initialize → tools/list → tools/call.
  */
