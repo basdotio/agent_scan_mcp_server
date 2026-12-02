@@ -3,6 +3,7 @@ import type { BackendClient, Query } from "../backend/client.js";
 import { Endpoints } from "../backend/endpoints.js";
 import { AgentId, EvmAddress } from "../schemas.js";
 import { DotAiName } from "../credit/schemas.js";
+import { requireDeployment } from "../credit/deployment.js";
 import { CreditInputError } from "../credit/errors.js";
 import { nowSeconds } from "../credit/format.js";
 import { LOAN_DETAIL_UNKNOWN, type RecordLoans, recordLoans } from "../credit/loans.js";
@@ -61,6 +62,7 @@ export function registerCreditRecord(server: McpServer, client: BackendClient): 
       annotations: { title: "BAS Credit record", readOnlyHint: true, openWorldHint: true },
     },
     async (args) => {
+      requireDeployment(client.credit.deployment);
       const selector = pickSelector(args);
       const res = await client.getOutcome(Endpoints.creditCheck, selector);
       if (!res.ok) return creditResult(rejectionPayload(res.reason, res.data), []);

@@ -4,6 +4,7 @@ import { Endpoints } from "../backend/endpoints.js";
 import { AgentId, EvmAddress } from "../schemas.js";
 import { agentReminders } from "../credit/agentReminders.js";
 import { parseUAmount } from "../credit/amount.js";
+import { requireDeployment } from "../credit/deployment.js";
 import { CreditInputError } from "../credit/errors.js";
 import { creditResult, rejectionPayload } from "../credit/result.js";
 import { TermDays, UAmountInput } from "../credit/schemas.js";
@@ -42,6 +43,7 @@ export function registerRequestBorrow(server: McpServer, client: BackendClient):
       },
     },
     async ({ agent_id, amount, term_days, to }) => {
+      const dep = requireDeployment(client.credit.deployment);
       const units = parseUAmount(amount);
       if (units <= 0n) throw new CreditInputError("借款金额必须大于 0。");
       const request = { agentId: agent_id, amount: units.toString(), termDays: term_days, to };
@@ -53,7 +55,7 @@ export function registerRequestBorrow(server: McpServer, client: BackendClient):
         to,
       });
       const body = res.ok
-        ? toBorrowQuote(asRaw(res.data), request)
+        ? toBorrowQuote(asRaw(res.data), request, dep)
         : rejectionPayload(res.reason, res.data);
       return creditResult(body, await agentReminders(client, agent_id));
     },

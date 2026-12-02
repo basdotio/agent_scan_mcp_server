@@ -2,6 +2,7 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { BackendClient } from "../backend/client.js";
 import { Endpoints } from "../backend/endpoints.js";
 import { agentReminders } from "../credit/agentReminders.js";
+import { requireDeployment } from "../credit/deployment.js";
 import { nowSeconds } from "../credit/format.js";
 import type { OpenLoan } from "../credit/reminders.js";
 import { creditResult, rejectionPayload } from "../credit/result.js";
@@ -36,10 +37,11 @@ export function registerRequestRepay(server: McpServer, client: BackendClient): 
       },
     },
     async ({ loan_id }) => {
+      const dep = requireDeployment(client.credit.deployment);
       const res = await client.getOutcome(Endpoints.creditTxRepay, { loan_id });
       if (!res.ok) return creditResult(rejectionPayload(res.reason, res.data), []);
 
-      const quote = toRepayQuote(asRaw(res.data), loan_id, nowSeconds());
+      const quote = toRepayQuote(asRaw(res.data), loan_id, nowSeconds(), dep);
       const thisLoan: OpenLoan | undefined =
         quote.due_at !== undefined
           ? {

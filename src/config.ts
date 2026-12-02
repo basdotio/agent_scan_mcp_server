@@ -15,6 +15,32 @@ export interface Config {
   trustProxyHops: number;
   /** Idle session TTL in ms; sessions untouched longer are reaped. */
   sessionTtlMs: number;
+  /** BAS Credit tools. */
+  credit: CreditSettings;
+}
+
+/**
+ * The BAS Credit deployment every credit transaction and consent is pinned to.
+ * Addresses are lower-case; ids are decimal strings.
+ */
+export interface CreditDeployment {
+  /** BSC mainnet "56" or testnet "97" (credit spec §12.3). */
+  chainId: "56" | "97";
+  /** CreditPool proxy: borrow / repay target, approve spender for repay, consent verifyingContract. */
+  pool: string;
+  /** TreasurySponsor proxy: firstLine target. */
+  treasury: string;
+  /** InviteBond: deposit target, approve spender for the bond. */
+  bond: string;
+  /** $U token: the contract every approve is sent to. */
+  asset: string;
+  /** The treasury's ERC-8004 root id: the consent's sponsorId. */
+  rootId: string;
+}
+
+export interface CreditSettings {
+  /** null = not configured: all five credit tools refuse (fail closed). */
+  deployment: CreditDeployment | null;
 }
 
 function readInt(name: string, fallback: number, min = 1): number {
@@ -34,6 +60,58 @@ function readList(name: string): string[] {
     .split(",")
     .map((s) => s.trim())
     .filter((s) => s !== "");
+}
+
+const CREDIT_ENV = {
+  chainId: "AGENT_SCAN_CREDIT_CHAIN_ID",
+  pool: "AGENT_SCAN_CREDIT_POOL",
+  treasury: "AGENT_SCAN_CREDIT_TREASURY",
+  bond: "AGENT_SCAN_CREDIT_BOND",
+  asset: "AGENT_SCAN_CREDIT_ASSET",
+  rootId: "AGENT_SCAN_CREDIT_ROOT_ID",
+} as const;
+
+type CreditKey = keyof typeof CREDIT_ENV;
+const CREDIT_KEYS = Object.keys(CREDIT_ENV) as CreditKey[];
+const CONTRACT_KEYS = ["pool", "treasury", "bond", "asset"] as const;
+const CREDIT_CHAIN_IDS: readonly string[] = ["56", "97"];
+
+function creditAddress(key: CreditKey, raw: string): string {
+  if (!/^0x[0-9a-fA-F]{40}$/.test(raw) || /^0x0{40}$/.test(raw)) {
+    throw new Error(`invalid ${CREDIT_ENV[key]}: expected a non-zero 0x-prefixed 20-byte address, got "${raw}"`);
+  }
+  return raw.toLowerCase();
+}
+
+/**
+ * All six AGENT_SCAN_CREDIT_* set → the pinned deployment; none set → null
+ * (credit tools refuse); some set → startup error, so a half-configured
+ * deployment never silently runs.
+ */
+function loadCreditDeployment(): CreditDeployment | null {
+  const raw = Object.fromEntries(
+    CREDIT_KEYS.map((k) => [k, (process.env[CREDIT_ENV[k]] ?? "").trim()]),
+  ) as Record<CreditKey, string>;
+  const missing = CREDIT_KEYS.filter((k) => raw[k] === "");
+  if (missing.length === CREDIT_KEYS.length) return null;
+  if (missing.length > 0) {
+    throw new Error(
+      `BAS Credit config incomplete: set all of ${CREDIT_KEYS.map((k) => CREDIT_ENV[k]).join(", ")} or none; ` +
+        `missing ${missing.map((k) => CREDIT_ENV[k]).join(", ")}`,
+    );
+  }
+
+  if (!CREDIT_CHAIN_IDS.includes(raw.chainId)) {
+    throw new Error(`invalid ${CREDIT_ENV.chainId}: expected 56 (BSC) or 97 (BSC testnet), got "${raw.chainId}"`);
+  }
+  if (!/^[1-9]\d{0,77}$/.test(raw.rootId)) {
+    throw new Error(`invalid ${CREDIT_ENV.rootId}: expected a positive decimal integer, got "${raw.rootId}"`);
+  }
+  const [pool, treasury, bond, asset] = CONTRACT_KEYS.map((k) => creditAddress(k, raw[k]));
+  if (new Set([pool, treasury, bond, asset]).size !== CONTRACT_KEYS.length) {
+    throw new Error(`invalid BAS Credit config: ${CONTRACT_KEYS.map((k) => CREDIT_ENV[k]).join(", ")} must all differ`);
+  }
+  return { chainId: raw.chainId as CreditDeployment["chainId"], pool, treasury, bond, asset, rootId: raw.rootId };
 }
 
 export function loadConfig(): Config {
@@ -56,5 +134,6 @@ export function loadConfig(): Config {
     allowedOrigins: readList("AGENT_SCAN_ALLOWED_ORIGINS"),
     trustProxyHops: readInt("AGENT_SCAN_TRUST_PROXY", 0, 0),
     sessionTtlMs: readInt("AGENT_SCAN_SESSION_TTL_MS", 30 * 60_000),
+    credit: { deployment: loadCreditDeployment() },
   };
 }

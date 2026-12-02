@@ -6,9 +6,10 @@
  *     sender, transaction }
  *
  * Cross-checks (fail closed): the echoed agent_id, principal and term_days
- * equal the request; `due = principal + fee`; and the pool.borrow calldata
- * carries the same agentId, amount, term (days × 86400), the requested `to`
- * (the quote does not echo it) and `maxFee == fee`.
+ * equal the request; `due = principal + fee`; the transaction is on the
+ * configured chain and sent to the configured pool; and the pool.borrow
+ * calldata carries the same agentId, amount, term (days × 86400), the
+ * requested `to` (the quote does not echo it) and `maxFee == fee`.
  * `advice` (backend English text) is replaced by our own wording built from
  * the structured fields.
  */
@@ -18,6 +19,7 @@ import { decodeBorrow } from "../credit/calldata.js";
 import { requireDecoded, requirePresent, requireSame, requireSameAddress } from "../credit/crossCheck.js";
 import { formatUtc, optTimestamp } from "../credit/format.js";
 import { qualifyTime } from "../credit/qualify.js";
+import type { CreditDeployment } from "../credit/deployment.js";
 import { toPendingTx, type PendingTx } from "../credit/pendingTx.js";
 import { bawTxHint, HOSTED_NOTICE } from "../credit/wording.js";
 import { type Raw, optNum } from "./coerce.js";
@@ -64,7 +66,7 @@ const optDays = (v: unknown): number | undefined => {
   return n !== undefined && Number.isInteger(n) && n > 0 && n <= 3650 ? n : undefined;
 };
 
-export function toBorrowQuote(data: Raw, req: BorrowRequest) {
+export function toBorrowQuote(data: Raw, req: BorrowRequest, dep: CreditDeployment) {
   requireSame("agent_id", optUintId(data.agent_id), req.agentId);
   requireSame("principal", toUnitString(data.principal), req.amount);
   requireSame("term_days", optDays(data.term_days)?.toString(), String(req.termDays));
@@ -74,7 +76,7 @@ export function toBorrowQuote(data: Raw, req: BorrowRequest) {
   const termSeconds = optNum(data.term_seconds);
   if (termSeconds !== undefined) requireSame("term_seconds", String(termSeconds), String(req.termDays * DAY_SECONDS));
 
-  const transaction = toPendingTx(data.transaction);
+  const transaction = toPendingTx(data.transaction, dep.chainId, { what: "borrow", to: dep.pool });
   checkBorrowTx(transaction, req, fee);
 
   const quote = buildQuote(data, req, fee, due);

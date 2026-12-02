@@ -4,12 +4,14 @@
  * description}` with `chain_id` a decimal string, `value` always "0" and `gas`
  * a suggested limit (number). We only ever pass these through for the owner to
  * review and send — never sign or broadcast them — but refuse anything
- * malformed, off-chain for BAS Credit, or that would transfer BNB.
+ * malformed, on another chain than the configured one, sent to another
+ * contract than the configured one, or that would transfer BNB.
  *
  * `description` is backend free text and is dropped; the tools describe each
  * transaction themselves.
  */
 import { z } from "zod";
+import { requireChain, requireContract } from "./deployment.js";
 import { CreditUpstreamError, UPSTREAM_TX_REFUSED, issuePaths } from "./errors.js";
 
 /** BAS Credit lives on BSC only: mainnet 56, testnet 97 (credit spec §12.3). */
@@ -41,26 +43,31 @@ const RawTx = z.object({
   gas: z.number().int().positive().max(MAX_GAS),
 });
 
-export function toPendingTx(raw: unknown): PendingTx {
+/** Which call a transaction is (for logs) and the configured contract it must be sent to. */
+export interface TxTarget {
+  what: string;
+  to: string;
+}
+
+export function toPendingTx(raw: unknown, chainId: string, target: TxTarget): PendingTx {
   const parsed = RawTx.safeParse(raw);
   if (!parsed.success) {
-    throw new CreditUpstreamError(UPSTREAM_TX_REFUSED, `bad tx: ${issuePaths(parsed.error)}`);
+    throw new CreditUpstreamError(UPSTREAM_TX_REFUSED, `bad ${target.what} tx: ${issuePaths(parsed.error)}`);
   }
   const { chain_id, to, data, gas } = parsed.data;
+  requireChain(`${target.what} tx`, chain_id, chainId);
+  requireContract(`${target.what} tx to`, to, target.to);
   return { chain_id, to, data, value: "0", gas };
 }
 
 /**
- * An ordered list of exactly `count` pending txs (approve first, then the
- * call that spends the allowance), all on the same chain.
+ * An ordered list of pending txs, one per target (approve first, then the
+ * call that spends the allowance), each on the configured chain and sent to
+ * its configured contract.
  */
-export function toPendingTxList(raw: unknown, count: number): PendingTx[] {
-  if (!Array.isArray(raw) || raw.length !== count) {
-    throw new CreditUpstreamError(UPSTREAM_TX_REFUSED, `tx list missing or not ${count} long`);
+export function toPendingTxList(raw: unknown, chainId: string, targets: readonly TxTarget[]): PendingTx[] {
+  if (!Array.isArray(raw) || raw.length !== targets.length) {
+    throw new CreditUpstreamError(UPSTREAM_TX_REFUSED, `tx list missing or not ${targets.length} long`);
   }
-  const txs = raw.map(toPendingTx);
-  if (txs.some((t) => t.chain_id !== txs[0].chain_id)) {
-    throw new CreditUpstreamError(UPSTREAM_TX_REFUSED, "tx list spans several chains");
-  }
-  return txs;
+  return raw.map((t, i) => toPendingTx(t, chainId, targets[i]));
 }

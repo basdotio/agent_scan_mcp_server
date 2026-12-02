@@ -8,7 +8,7 @@
  * Transaction calldata is real ABI encoding (checked against `cast calldata`
  * in units.test.ts), so the cross-checks in the mappers really run.
  */
-import { DAY, nowSec, ok, reject } from "./harness.js";
+import { CONTRACTS, DAY, ROOT_ID, nowSec, ok, reject } from "./harness.js";
 
 export const AGENT = "12345";
 export const LOAN = "7";
@@ -18,13 +18,13 @@ export const U5 = "5000000000000000000";
 export const FEE = "23333333333333333";
 export const DUE = "5023333333333333333";
 
+/** pool / treasury / token / bond are the pinned deployment (harness CONTRACTS). */
 export const ADDR = {
   owner: "0x1111111111111111111111111111111111111111",
-  pool: "0x2222222222222222222222222222222222222222",
-  treasury: "0x3333333333333333333333333333333333333333",
-  token: "0x4444444444444444444444444444444444444444",
-  bond: "0x5555555555555555555555555555555555555555",
+  ...CONTRACTS,
   recipient: "0x6666666666666666666666666666666666666666",
+  /** Not part of the deployment: what a tampered backend would slip in. */
+  attacker: "0x9999999999999999999999999999999999999999",
 };
 
 /** Backend routes (AGENT_SCAN_API_BASE is the backend root; the public proxy adds /agent/api). */
@@ -139,7 +139,7 @@ export const bondTransactions = (agentId = AGENT) => [
 
 export const consentMessage = (overrides: Partial<ConsentMsg> = {}): ConsentMsg => ({
   agentId: AGENT,
-  sponsorId: "1",
+  sponsorId: ROOT_ID,
   owner: ADDR.owner,
   maxPremiumBps: "0",
   nonce: "0",

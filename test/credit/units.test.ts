@@ -51,38 +51,49 @@ describe("pending tx (creditLineTx.go Transaction)", () => {
     description: "Draw on the line (owner or delegate sends)",
   };
 
+  const pool = { what: "test", to: ADDR.pool };
+  const check = (raw: unknown, chainId = "56") => toPendingTx(raw, chainId, pool);
+
   it("keeps chain_id / to / data / value / gas and drops everything else (incl. description)", () => {
-    expect(toPendingTx({ ...good, from: ADDR.owner, nonce: 3 })).toEqual({
+    expect(check({ ...good, from: ADDR.owner, nonce: 3 })).toEqual({
       chain_id: "56",
       to: ADDR.pool,
       data: "0xabcdef01",
       value: "0",
       gas: 1000000,
     });
-    expect(toPendingTx({ ...good, chain_id: "97" }).chain_id).toBe("97"); // BSC testnet
+    expect(check({ ...good, chain_id: "97" }, "97").chain_id).toBe("97"); // BSC testnet, when configured
   });
 
   it("rejects anything that is not a plain unsigned BSC call with zero value and a gas limit", () => {
-    expect(() => toPendingTx({ ...good, to: "0x12" })).toThrow();
-    expect(() => toPendingTx({ ...good, to: `0x${"0".repeat(40)}` })).toThrow();
-    expect(() => toPendingTx({ ...good, data: "0x" })).toThrow();
-    expect(() => toPendingTx({ ...good, data: "0xabc" })).toThrow();
-    expect(() => toPendingTx({ ...good, value: "1" })).toThrow();
-    expect(() => toPendingTx({ ...good, value: 0 })).toThrow();
-    expect(() => toPendingTx({ ...good, gas: 0 })).toThrow();
-    expect(() => toPendingTx({ ...good, gas: "1000000" })).toThrow();
-    expect(() => toPendingTx({ ...good, gas: undefined })).toThrow();
-    expect(() => toPendingTx({ ...good, chain_id: undefined })).toThrow();
-    expect(() => toPendingTx({ ...good, chain_id: 56 })).toThrow();
-    expect(() => toPendingTx({ ...good, chain_id: "1" })).toThrow();
+    expect(() => check({ ...good, to: "0x12" })).toThrow();
+    expect(() => check({ ...good, to: `0x${"0".repeat(40)}` })).toThrow();
+    expect(() => check({ ...good, data: "0x" })).toThrow();
+    expect(() => check({ ...good, data: "0xabc" })).toThrow();
+    expect(() => check({ ...good, value: "1" })).toThrow();
+    expect(() => check({ ...good, value: 0 })).toThrow();
+    expect(() => check({ ...good, gas: 0 })).toThrow();
+    expect(() => check({ ...good, gas: "1000000" })).toThrow();
+    expect(() => check({ ...good, gas: undefined })).toThrow();
+    expect(() => check({ ...good, chain_id: undefined })).toThrow();
+    expect(() => check({ ...good, chain_id: 56 })).toThrow();
+    expect(() => check({ ...good, chain_id: "1" })).toThrow();
   });
 
-  it("lists must have the exact length and stay on one chain", () => {
-    expect(toPendingTxList([good, good], 2)).toHaveLength(2);
-    expect(() => toPendingTxList([], 2)).toThrow();
-    expect(() => toPendingTxList([good], 2)).toThrow();
-    expect(() => toPendingTxList("nope", 2)).toThrow();
-    expect(() => toPendingTxList([good, { ...good, chain_id: "97" }], 2)).toThrow();
+  it("rejects a transaction on another chain or to another contract than configured", () => {
+    expect(() => check({ ...good, chain_id: "97" })).toThrow(/配置/);
+    expect(() => check(good, "97")).toThrow(/配置/);
+    expect(() => check({ ...good, to: ADDR.token })).toThrow(/配置/);
+  });
+
+  it("lists must have exactly one transaction per target, each to its own contract", () => {
+    const targets = [pool, pool];
+    expect(toPendingTxList([good, good], "56", targets)).toHaveLength(2);
+    expect(() => toPendingTxList([], "56", targets)).toThrow();
+    expect(() => toPendingTxList([good], "56", targets)).toThrow();
+    expect(() => toPendingTxList("nope", "56", targets)).toThrow();
+    expect(() => toPendingTxList([good, { ...good, chain_id: "97" }], "56", targets)).toThrow();
+    expect(() => toPendingTxList([good, good], "56", [pool, { what: "approve", to: ADDR.token }])).toThrow();
   });
 });
 
@@ -301,7 +312,7 @@ describe("BackendClient outcome (spec §9.3 data.reason)", () => {
 
   const client = new BackendClient({
     apiBase: API_BASE, authToken: null, rateLimitPerMin: 60, timeoutMs: 1000,
-    port: 0, allowedOrigins: [], trustProxyHops: 0, sessionTtlMs: 1000,
+    port: 0, allowedOrigins: [], trustProxyHops: 0, sessionTtlMs: 1000, credit: { deployment: null },
   });
   const respond = (body: unknown) =>
     vi.stubGlobal("fetch", async () => new Response(JSON.stringify(body), { status: 200 }));

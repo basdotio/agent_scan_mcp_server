@@ -7,24 +7,32 @@
  * the holding period differs per network.
  *
  * Cross-checks (fail closed): the echoed loan_id equals the request; exactly
- * two transactions; the first is U.approve(pool, due) with the second's `to`
- * as spender; the second is pool.repay(loanId, agentId, due) for this loan
- * and the echoed agent.
+ * two transactions on the configured chain; the first is sent to the
+ * configured $U and is approve(pool, due) with the configured pool as spender;
+ * the second is sent to the configured pool and is pool.repay(loanId, agentId,
+ * due) for this loan and the echoed agent.
  */
 import { formatU, toUnitString } from "../credit/amount.js";
 import { optUintId } from "../credit/assessment.js";
 import { decodeApprove, decodeRepay } from "../credit/calldata.js";
-import { requireDecoded, requirePresent, requireSame, requireSameAddress } from "../credit/crossCheck.js";
+import { requireDecoded, requirePresent, requireSame } from "../credit/crossCheck.js";
+import { type CreditDeployment, requireContract } from "../credit/deployment.js";
 import { formatUtc, optTimestamp } from "../credit/format.js";
 import { NEVER_QUALIFIES, type QualifyTime, qualifyTime } from "../credit/qualify.js";
 import { toPendingTxList, type PendingTx } from "../credit/pendingTx.js";
 import { bawTxHint, HOSTED_NOTICE } from "../credit/wording.js";
 import type { Raw } from "./coerce.js";
 
-function checkRepayTxs([approveTx, repayTx]: PendingTx[], loanId: string, agentId: string, due: string): void {
+function checkRepayTxs(
+  [approveTx, repayTx]: PendingTx[],
+  loanId: string,
+  agentId: string,
+  due: string,
+  dep: CreditDeployment,
+): void {
   const approve = requireDecoded("repay approve", decodeApprove(approveTx.data));
   const repay = requireDecoded("repay", decodeRepay(repayTx.data));
-  requireSameAddress("approve spender", approve.spender, repayTx.to);
+  requireContract("repay approve spender", approve.spender, dep.pool);
   requireSame("approve amount", approve.amount, due);
   requireSame("repay loanId", repay.loanId, loanId);
   requireSame("repay agentId", repay.agentId, agentId);
@@ -33,12 +41,15 @@ function checkRepayTxs([approveTx, repayTx]: PendingTx[], loanId: string, agentI
 
 const optBool = (v: unknown): boolean | undefined => (typeof v === "boolean" ? v : undefined);
 
-export function toRepayQuote(data: Raw, loanId: string, now: number) {
+export function toRepayQuote(data: Raw, loanId: string, now: number, dep: CreditDeployment) {
   requireSame("loan_id", optUintId(data.loan_id), loanId);
   const agentId = requirePresent("agent_id", optUintId(data.agent_id));
   const due = requirePresent("due", toUnitString(data.due));
-  const transactions = toPendingTxList(data.transactions, 2);
-  checkRepayTxs(transactions, loanId, agentId, due);
+  const transactions = toPendingTxList(data.transactions, dep.chainId, [
+    { what: "repay approve", to: dep.asset },
+    { what: "repay", to: dep.pool },
+  ]);
+  checkRepayTxs(transactions, loanId, agentId, due, dep);
 
   const dueAt = optTimestamp(data.due_at);
   const defaultableAt = optTimestamp(data.defaultable_at);

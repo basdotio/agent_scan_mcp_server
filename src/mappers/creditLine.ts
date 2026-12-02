@@ -6,14 +6,17 @@
  *     INVITE_PENDING adds the pending invite and its `transaction`; NEED_BOND
  *     adds `bond_transactions`. Other rejections carry no transaction.
  *
- * The firstLine calldata is decoded and must be for this agent and carry
- * exactly the consent we submitted; the invite shown to the owner (amount,
- * bonded, expiry) is read from the calldata and must match the backend's.
+ * The firstLine transaction must be on the configured chain and sent to the
+ * configured treasury; its calldata is decoded and must be for this agent and
+ * carry exactly the consent we submitted (sponsor = the treasury root); the
+ * invite shown to the owner (amount, bonded, expiry) is read from the calldata
+ * and must match the backend's.
  */
 import { formatU } from "../credit/amount.js";
 import { type InviteOut, type TierOut, optUintId, toChecks, toInvite, toNotes, optNextStep, toTier } from "../credit/assessment.js";
 import { decodeFirstLine, type FirstLineCall } from "../credit/calldata.js";
 import { requireDecoded, requireSame, requireSameAddress } from "../credit/crossCheck.js";
+import type { CreditDeployment } from "../credit/deployment.js";
 import { CreditUpstreamError, UPSTREAM_DATA_REFUSED } from "../credit/errors.js";
 import { formatUtc, optTimestamp } from "../credit/format.js";
 import { toPendingTx, type PendingTx } from "../credit/pendingTx.js";
@@ -25,13 +28,19 @@ import type { Raw } from "./coerce.js";
 
 const canonical = (uint: string): string => BigInt(uint).toString();
 
-/** The firstLine call must be for this agent and embed the consent we sent. */
-function checkFirstLine(tx: PendingTx, agentId: string, consent: ConsentMessageInput): FirstLineCall {
+/** The firstLine transaction: our treasury, this agent, and exactly the consent we sent. */
+function firstLineOf(raw: unknown, agentId: string, consent: ConsentMessageInput, dep: CreditDeployment) {
+  const tx = toPendingTx(raw, dep.chainId, { what: "firstLine", to: dep.treasury });
+  return { tx, call: checkFirstLine(tx, agentId, consent, dep) };
+}
+
+function checkFirstLine(tx: PendingTx, agentId: string, consent: ConsentMessageInput, dep: CreditDeployment): FirstLineCall {
   const call = requireDecoded("firstLine", decodeFirstLine(tx.data));
   requireSame("firstLine id", call.agentId, agentId);
   const c = call.consent;
   requireSame("firstLine consent.agentId", c.agentId, canonical(consent.agentId));
   requireSame("firstLine consent.sponsorId", c.sponsorId, canonical(consent.sponsorId));
+  requireSame("firstLine consent.sponsorId (root)", c.sponsorId, dep.rootId);
   requireSameAddress("firstLine consent.owner", c.owner, consent.owner);
   requireSame("firstLine consent.maxPremiumBps", c.maxPremiumBps, "0");
   requireSame("firstLine consent.nonce", c.nonce, canonical(consent.nonce));
@@ -69,13 +78,13 @@ function sendInstructions(tx: PendingTx, invite: InviteOut, pending: boolean): s
   ];
 }
 
-export function toLineOffer(data: Raw, agentId: string, consent: ConsentMessageInput) {
+export function toLineOffer(data: Raw, agentId: string, consent: ConsentMessageInput, dep: CreditDeployment) {
   requireSame("agent_id", optUintId(data.agent_id), agentId);
   if (data.status !== "ready") {
     throw new CreditUpstreamError(UPSTREAM_DATA_REFUSED, `line success with status ${String(data.status)}`);
   }
-  const transaction = toPendingTx(data.transaction);
-  const invite = inviteOf(checkFirstLine(transaction, agentId, consent), data.invite);
+  const { tx: transaction, call } = firstLineOf(data.transaction, agentId, consent, dep);
+  const invite = inviteOf(call, data.invite);
   const nextStep = optNextStep(data.next_step);
   const notes = toNotes(data.notes);
   return {
@@ -104,18 +113,19 @@ export function toLineRejection(
   data: Raw,
   agentId: string,
   consent: ConsentMessageInput,
+  dep: CreditDeployment,
 ): LineRejection {
   const pendingTx = reason === "INVITE_PENDING" && data.transaction != null;
   const base = rejectionPayload(reason, data, { hasTransaction: pendingTx });
   if (pendingTx) {
     requireSame("agent_id", optUintId(data.agent_id), agentId);
-    const transaction = toPendingTx(data.transaction);
-    const invite = inviteOf(checkFirstLine(transaction, agentId, consent), data.invite);
+    const { tx: transaction, call } = firstLineOf(data.transaction, agentId, consent, dep);
+    const invite = inviteOf(call, data.invite);
     return { ...base, invite, transaction, instructions: sendInstructions(transaction, invite, true) };
   }
   if (reason === "NEED_BOND" && data.bond_transactions != null) {
     requireSame("agent_id", optUintId(data.agent_id), agentId);
-    const bond = toBondTransactions(data.bond_transactions, agentId);
+    const bond = toBondTransactions(data.bond_transactions, agentId, dep);
     const tier = toTier(data.tier);
     return {
       ...base,

@@ -20,25 +20,33 @@ import {
   toTier,
 } from "../credit/assessment.js";
 import { decodeApprove, decodeDeposit } from "../credit/calldata.js";
-import { requireDecoded, requireSame, requireSameAddress } from "../credit/crossCheck.js";
+import { envelopeMismatch, messageMismatch } from "../credit/consent.js";
+import { requireDecoded, requireSame } from "../credit/crossCheck.js";
+import { type CreditDeployment, requireContract } from "../credit/deployment.js";
 import { CreditUpstreamError, UPSTREAM_DATA_REFUSED, issuePaths } from "../credit/errors.js";
 import { formatUtc, optTimestamp } from "../credit/format.js";
-import { CREDIT_CHAIN_IDS, toPendingTxList, type PendingTx } from "../credit/pendingTx.js";
+import { toPendingTxList, type PendingTx } from "../credit/pendingTx.js";
 import { bawTxHint, HOSTED_NOTICE } from "../credit/wording.js";
 import type { Raw } from "./coerce.js";
 
 const DecimalString = z.string().regex(/^\d{1,78}$/);
 
-/** creditLineEIP712.go `TypedData`: message values are decimal strings, chainId a number. */
+/**
+ * creditLineEIP712.go `TypedData`: message values are decimal strings, chainId
+ * a number. The domain is strict: an extra field (e.g. `salt`) would change
+ * what the owner signs.
+ */
 const ConsentTypedData = z.object({
-  types: z.record(z.array(z.object({ name: z.string().max(64), type: z.string().max(64) })).max(16)),
+  types: z.record(z.array(z.object({ name: z.string().max(64), type: z.string().max(64) }).strict()).max(16)),
   primaryType: z.literal("Consent"),
-  domain: z.object({
-    name: z.string().max(64),
-    version: z.string().max(16),
-    chainId: z.number().int().refine((n) => (CREDIT_CHAIN_IDS as readonly string[]).includes(String(n))),
-    verifyingContract: EvmAddress,
-  }),
+  domain: z
+    .object({
+      name: z.string().max(64),
+      version: z.string().max(16),
+      chainId: z.number().int().positive(),
+      verifyingContract: EvmAddress,
+    })
+    .strict(),
   message: z.object({
     agentId: DecimalString,
     sponsorId: DecimalString,
@@ -55,22 +63,18 @@ const CONSENT_REFUSED =
   "后端给出的同意书不符合预期，为安全起见没有返回给 owner 签名。请稍后重试；如果持续出现请联系我们。";
 
 /**
- * The EIP-712 consent for the owner to sign. Refused unless it is for this
- * agent and asks for no premium (spec C-9: maxPremiumBps == 0).
+ * The EIP-712 consent for the owner to sign. Refused unless the domain is the
+ * configured pool's ("BAS Credit" / "1", chain id, verifyingContract), the
+ * types are exactly the pool's Consent, and the message is for this agent,
+ * names the treasury root as sponsor and asks for no premium (spec C-9).
  */
-export function toConsentTypedData(raw: unknown, agentId: string): ConsentTypedData {
+export function toConsentTypedData(raw: unknown, agentId: string, dep: CreditDeployment): ConsentTypedData {
   const parsed = ConsentTypedData.safeParse(raw);
   if (!parsed.success) {
     throw new CreditUpstreamError(CONSENT_REFUSED, `bad consent: ${issuePaths(parsed.error)}`);
   }
-  const { message, types } = parsed.data;
-  if (!types.Consent) throw new CreditUpstreamError(CONSENT_REFUSED, "consent types missing Consent");
-  if (message.agentId !== agentId) {
-    throw new CreditUpstreamError(CONSENT_REFUSED, `consent for agent ${message.agentId}, asked ${agentId}`);
-  }
-  if (message.maxPremiumBps !== "0") {
-    throw new CreditUpstreamError(CONSENT_REFUSED, `consent premium ${message.maxPremiumBps}`);
-  }
+  const problem = envelopeMismatch(parsed.data, dep) ?? messageMismatch(parsed.data.message, agentId, dep);
+  if (problem !== undefined) throw new CreditUpstreamError(CONSENT_REFUSED, `consent ${problem}`);
   return parsed.data;
 }
 
@@ -82,15 +86,19 @@ export interface BondTransactions {
 
 /**
  * `bond_transactions` = [U.approve(bond, amount), bond.deposit(agentId)]
- * (creditLineTx.go BondDeposit). The approve must name the deposit's contract
- * as spender and the deposit must be for this agent.
+ * (creditLineTx.go BondDeposit). The approve must be sent to the configured
+ * $U and name the configured bond contract as spender; the deposit must be
+ * sent to the configured bond contract and be for this agent.
  */
-export function toBondTransactions(raw: unknown, agentId: string): BondTransactions {
-  const transactions = toPendingTxList(raw, 2);
+export function toBondTransactions(raw: unknown, agentId: string, dep: CreditDeployment): BondTransactions {
+  const transactions = toPendingTxList(raw, dep.chainId, [
+    { what: "bond approve", to: dep.asset },
+    { what: "bond deposit", to: dep.bond },
+  ]);
   const [approveTx, depositTx] = transactions;
   const approve = requireDecoded("bond approve", decodeApprove(approveTx.data));
   const deposit = requireDecoded("bond deposit", decodeDeposit(depositTx.data));
-  requireSameAddress("bond approve spender", approve.spender, depositTx.to);
+  requireContract("bond approve spender", approve.spender, dep.bond);
   requireSame("bond deposit agentId", deposit.agentId, agentId);
   return { transactions, amountU: formatU(approve.amount) ?? approve.amount };
 }
@@ -121,16 +129,16 @@ export interface EligibilityOut {
 
 const STATUSES = ["ready", "need_bond"] as const;
 
-export function toEligibility(data: Raw, agentId: string): EligibilityOut {
+export function toEligibility(data: Raw, agentId: string, dep: CreditDeployment): EligibilityOut {
   requireSame("agent_id", optUintId(data.agent_id), agentId);
   const status = STATUSES.find((s) => s === data.status);
   if (!status) {
     throw new CreditUpstreamError(UPSTREAM_DATA_REFUSED, `eligibility status ${String(data.status)}`);
   }
   const tier = toTier(data.tier);
-  const consent = data.consent == null ? null : toConsentTypedData(data.consent, agentId);
+  const consent = data.consent == null ? null : toConsentTypedData(data.consent, agentId, dep);
   const bond = status === "need_bond" && data.bond_transactions != null
-    ? toBondTransactions(data.bond_transactions, agentId)
+    ? toBondTransactions(data.bond_transactions, agentId, dep)
     : undefined;
   const nextStep = optNextStep(data.next_step);
   const notes = toNotes(data.notes);

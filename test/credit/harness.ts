@@ -7,10 +7,31 @@ import { vi } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { BackendClient } from "../../src/backend/client.js";
-import type { Config } from "../../src/config.js";
+import type { Config, CreditDeployment, CreditSettings } from "../../src/config.js";
 import { buildServer } from "../../src/server.js";
 
 export const API_BASE = "http://backend.test";
+
+/** The BAS Credit contracts the test server is pinned to (AGENT_SCAN_CREDIT_*). */
+export const CONTRACTS = {
+  pool: "0x2222222222222222222222222222222222222222",
+  treasury: "0x3333333333333333333333333333333333333333",
+  token: "0x4444444444444444444444444444444444444444",
+  bond: "0x5555555555555555555555555555555555555555",
+};
+
+export const ROOT_ID = "1";
+
+export const TEST_DEPLOYMENT: CreditDeployment = {
+  chainId: "56",
+  pool: CONTRACTS.pool,
+  treasury: CONTRACTS.treasury,
+  bond: CONTRACTS.bond,
+  asset: CONTRACTS.token,
+  rootId: ROOT_ID,
+};
+
+export const TEST_CREDIT: CreditSettings = { deployment: TEST_DEPLOYMENT };
 
 export interface RecordedCall {
   method: string;
@@ -37,7 +58,7 @@ export const reject = (reason: string, extra: Record<string, unknown> = {}) => (
   data: { reason, ...extra },
 });
 
-const testConfig: Config = {
+export const testConfig = (credit: CreditSettings = TEST_CREDIT): Config => ({
   apiBase: API_BASE,
   authToken: null,
   rateLimitPerMin: 60,
@@ -46,7 +67,8 @@ const testConfig: Config = {
   allowedOrigins: [],
   trustProxyHops: 0,
   sessionTtlMs: 60_000,
-};
+  credit,
+});
 
 function fakeFetch(routes: Record<string, Route>, calls: RecordedCall[]) {
   return async (input: string | URL, init?: RequestInit): Promise<Response> => {
@@ -64,11 +86,12 @@ function fakeFetch(routes: Record<string, Route>, calls: RecordedCall[]) {
   };
 }
 
-export async function connect(routes: Record<string, Route>) {
+/** `credit` overrides the pinned deployment (e.g. `{ deployment: null }` = not configured). */
+export async function connect(routes: Record<string, Route>, credit: Partial<CreditSettings> = {}) {
   const calls: RecordedCall[] = [];
   vi.stubGlobal("fetch", fakeFetch(routes, calls));
 
-  const server = buildServer(new BackendClient(testConfig));
+  const server = buildServer(new BackendClient(testConfig({ ...TEST_CREDIT, ...credit })));
   const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
   const client = new Client({ name: "credit-test", version: "0" });
   await Promise.all([client.connect(clientSide), server.connect(serverSide)]);

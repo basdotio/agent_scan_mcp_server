@@ -120,4 +120,13 @@ app.listen(cfg.port, () => {
   if (cfg.allowedOrigins.length === 0) {
     console.warn("⚠️  AGENT_SCAN_ALLOWED_ORIGINS not set — any Origin accepted (dev mode)");
   }
+  const credit = cfg.credit.deployment;
+  if (credit === null) {
+    console.warn("⚠️  AGENT_SCAN_CREDIT_* not set — the 5 BAS Credit tools refuse every call");
+  } else {
+    console.log(
+      `BAS Credit pinned to chain ${credit.chainId}: pool ${credit.pool} treasury ${credit.treasury} ` +
+        `bond ${credit.bond} asset ${credit.asset} root ${credit.rootId}`,
+    );
+  }
 });

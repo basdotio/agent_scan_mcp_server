@@ -8,7 +8,7 @@
  *            { code: !0, status: "failed", msg: "<why>", data: { reason: "OWNER_HAS_LINE", ... } }
  */
 import { McpError, ErrorCode } from "@modelcontextprotocol/sdk/types.js";
-import type { Config } from "../config.js";
+import type { Config, CreditSettings } from "../config.js";
 
 interface Envelope {
   code: number;
@@ -39,6 +39,14 @@ interface CallOpts {
 
 export class BackendClient {
   constructor(private readonly cfg: Config) {}
+
+  /**
+   * The BAS Credit settings from the same Config, so `buildServer(client)` is
+   * all the credit tools need to know which deployment they are pinned to.
+   */
+  get credit(): CreditSettings {
+    return this.cfg.credit;
+  }
 
   /** GET <apiBase><path>?<query>, unwrap envelope, return `data`. */
   async get(path: string, query?: Query): Promise<unknown> {
