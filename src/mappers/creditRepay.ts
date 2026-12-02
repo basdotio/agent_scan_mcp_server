@@ -18,7 +18,7 @@ import { requireDecoded, requirePresent, requireSame, requireSameAddress } from 
 import { formatUtc, optTimestamp } from "../credit/format.js";
 import { NEVER_QUALIFIES, type QualifyTime, qualifyTime } from "../credit/qualify.js";
 import { toPendingTxList, type PendingTx } from "../credit/pendingTx.js";
-import { BAW_TX_HINT, HOSTED_NOTICE } from "../credit/wording.js";
+import { bawTxHint, HOSTED_NOTICE } from "../credit/wording.js";
 import type { Raw } from "./coerce.js";
 
 function checkRepayTxs([approveTx, repayTx]: PendingTx[], loanId: string, agentId: string, due: string): void {
@@ -66,7 +66,7 @@ export function toRepayQuote(data: Raw, loanId: string, now: number) {
       ...timingLine({ ...state, dueAt, defaultableAt, qualifiesAfter }, now),
       "依次发出 transactions 里的两笔交易：先授权（approve，让资金池取走应还金额），再还款（repay）。任何地址都可以代还。",
       `建议 gas：授权 ${transactions[0].gas}，还款 ${transactions[1].gas}。`,
-      BAW_TX_HINT,
+      bawTxHint(transactions[0].chain_id),
       HOSTED_NOTICE,
     ],
   };

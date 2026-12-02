@@ -97,6 +97,8 @@ describe("credit_eligibility", () => {
     const text = out.instructions.join("\n");
     expect(text).toContain("先缴押金");
     expect(text).toContain("授权押金合约取走 5 U");
+    // spec §9.5: every baw example names the chain (56 / 97), or the wallet may send to the wrong one
+    expect(text).toContain("baw contract-call preview --binanceChainId 56 --to <to> --inputData <data>");
     expect(text).toContain("request_line");
   });
 

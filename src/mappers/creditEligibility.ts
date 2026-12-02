@@ -24,7 +24,7 @@ import { requireDecoded, requireSame, requireSameAddress } from "../credit/cross
 import { CreditUpstreamError, UPSTREAM_DATA_REFUSED, issuePaths } from "../credit/errors.js";
 import { formatUtc, optTimestamp } from "../credit/format.js";
 import { CREDIT_CHAIN_IDS, toPendingTxList, type PendingTx } from "../credit/pendingTx.js";
-import { BAW_TX_HINT, HOSTED_NOTICE } from "../credit/wording.js";
+import { bawTxHint, HOSTED_NOTICE } from "../credit/wording.js";
 import type { Raw } from "./coerce.js";
 
 const DecimalString = z.string().regex(/^\d{1,78}$/);
@@ -95,11 +95,12 @@ export function toBondTransactions(raw: unknown, agentId: string): BondTransacti
   return { transactions, amountU: formatU(approve.amount) ?? approve.amount };
 }
 
-export function bondInstructions(amountU: string): string[] {
+export function bondInstructions(bond: BondTransactions): string[] {
+  const amountU = bond.amountU;
   return [
     `先缴押金：owner 依次发出 bond_transactions 里的两笔交易——第一笔授权押金合约取走 ${amountU} U，` +
       "第二笔缴押金（只能由 owner 发出）。两笔都上链后再继续。",
-    BAW_TX_HINT,
+    bawTxHint(bond.transactions[0].chain_id),
     HOSTED_NOTICE,
   ];
 }
@@ -158,7 +159,7 @@ function eligibilityInstructions(
     status !== "need_bond"
       ? []
       : bond
-        ? bondInstructions(bond.amountU)
+        ? bondInstructions(bond)
         : ["该 agent 需要先缴押金，但后端这次没有返回缴押金的交易。请稍后重新调用 credit_eligibility。"];
   return [...bondSteps, ...consentSteps(consent)];
 }

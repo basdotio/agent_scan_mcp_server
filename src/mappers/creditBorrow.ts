@@ -19,7 +19,7 @@ import { requireDecoded, requirePresent, requireSame, requireSameAddress } from 
 import { formatUtc, optTimestamp } from "../credit/format.js";
 import { qualifyTime } from "../credit/qualify.js";
 import { toPendingTx, type PendingTx } from "../credit/pendingTx.js";
-import { BAW_TX_HINT, HOSTED_NOTICE } from "../credit/wording.js";
+import { bawTxHint, HOSTED_NOTICE } from "../credit/wording.js";
 import { type Raw, optNum } from "./coerce.js";
 
 const DAY_SECONDS = 86_400;
@@ -128,7 +128,7 @@ function borrowInstructions(q: BorrowQuoteOut, tx: PendingTx): string[] {
     due,
     termAdvice(q),
     `由 owner 或其代理地址发出，建议 gas ${tx.gas}，不要调低，否则交易会失败。`,
-    BAW_TX_HINT,
+    bawTxHint(tx.chain_id),
     HOSTED_NOTICE,
   ];
 }

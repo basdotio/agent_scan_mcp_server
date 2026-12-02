@@ -56,6 +56,7 @@ describe("request_line", () => {
     expect(out).not.toHaveProperty("invite_signature");
     const text = allText(res);
     expect(text).toContain("owner 自己发出");
+    expect(text).toContain("baw contract-call preview --binanceChainId 56 --to <to> --inputData <data>");
     expect(text).toContain("不持有密钥");
     expect(text).not.toContain("Open the credit line"); // backend description is not passed on
     for (const w of FORBIDDEN_WORDS) expect(text).not.toContain(w);

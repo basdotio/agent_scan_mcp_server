@@ -19,7 +19,7 @@ import { formatUtc, optTimestamp } from "../credit/format.js";
 import { toPendingTx, type PendingTx } from "../credit/pendingTx.js";
 import { type Rejection, rejectionPayload } from "../credit/result.js";
 import type { ConsentMessageInput } from "../credit/schemas.js";
-import { BAW_TX_HINT, HOSTED_NOTICE } from "../credit/wording.js";
+import { bawTxHint, HOSTED_NOTICE } from "../credit/wording.js";
 import { bondInstructions, toBondTransactions } from "./creditEligibility.js";
 import type { Raw } from "./coerce.js";
 
@@ -64,7 +64,7 @@ function sendInstructions(tx: PendingTx, invite: InviteOut, pending: boolean): s
     invite.expiry !== undefined
       ? `请在 ${formatUtc(invite.expiry)} 前发出；过期后需要从 credit_eligibility 重新开始。`
       : "后端没有给出邀请的过期时间；邀请有效期很短，请尽快发出，过期后需要从 credit_eligibility 重新开始。",
-    BAW_TX_HINT,
+    bawTxHint(tx.chain_id),
     HOSTED_NOTICE,
   ];
 }
@@ -122,7 +122,7 @@ export function toLineRejection(
       ...(tier ? { tier } : {}),
       bond_transactions: bond.transactions,
       instructions: [
-        ...bondInstructions(bond.amountU),
+        ...bondInstructions(bond),
         "押金上链后，用同一份已签的同意书再次调用 request_line；同意书已过期就先重新调用 credit_eligibility。",
       ],
     };
