@@ -4,6 +4,8 @@
  * Backend envelope (note: errors are still HTTP 200, distinguished by `code`):
  *   success: { code: 0, status: "success", msg: "",     data: {...} }
  *   error:   { code: 1, status: "failed",  msg: "<why>"            }   // no data
+ *   credit business rejection (credit spec §9.3):
+ *            { code: !0, status: "failed", msg: "<why>", data: { reason: "OWNER_HAS_LINE", ... } }
  */
 import { McpError, ErrorCode } from "@modelcontextprotocol/sdk/types.js";
 import type { Config } from "../config.js";
@@ -16,6 +18,24 @@ interface Envelope {
 }
 
 export type Query = Record<string, string | number | boolean | undefined>;
+
+/**
+ * Result of a call whose business rejections are an expected outcome.
+ * `reason` is a machine code (e.g. `EPOCH_FULL`); `data` carries the extras the
+ * backend attached to the rejection (still untrusted — map before exposing).
+ */
+export type BackendOutcome =
+  | { ok: true; data: unknown }
+  | { ok: false; reason: string; data: Record<string, unknown> };
+
+/** Reason codes are SCREAMING_SNAKE; anything else is treated as no reason. */
+const REASON_CODE = /^[A-Z][A-Z0-9_]{1,63}$/;
+
+type Method = "GET" | "POST";
+interface CallOpts {
+  query?: Query;
+  body?: unknown;
+}
 
 export class BackendClient {
   constructor(private readonly cfg: Config) {}
@@ -30,11 +50,37 @@ export class BackendClient {
     return this.call("POST", path, { body });
   }
 
-  private async call(
-    method: "GET" | "POST",
-    path: string,
-    opts: { query?: Query; body?: unknown },
-  ): Promise<unknown> {
+  /** Like get(), but a business rejection with `data.reason` is returned, not thrown. */
+  async getOutcome(path: string, query?: Query): Promise<BackendOutcome> {
+    return this.outcome("GET", path, { query });
+  }
+
+  /** Like post(), but a business rejection with `data.reason` is returned, not thrown. */
+  async postOutcome(path: string, body?: unknown): Promise<BackendOutcome> {
+    return this.outcome("POST", path, { body });
+  }
+
+  private async call(method: Method, path: string, opts: CallOpts): Promise<unknown> {
+    const env = await this.fetchEnvelope(method, path, opts);
+    if (env.code !== 0) throw appRejected(method, path, env);
+    return env.data ?? {};
+  }
+
+  private async outcome(method: Method, path: string, opts: CallOpts): Promise<BackendOutcome> {
+    const env = await this.fetchEnvelope(method, path, opts);
+    if (env.code === 0) return { ok: true, data: env.data ?? {} };
+
+    const data = isRecord(env.data) ? env.data : undefined;
+    const reason = data?.reason;
+    if (data && typeof reason === "string" && REASON_CODE.test(reason)) {
+      // msg stays server-side (may contain internals); the reason code is public.
+      console.error(`[backend] ${method} ${path} rejected: ${reason} ${env.msg ?? ""}`);
+      return { ok: false, reason, data };
+    }
+    throw appRejected(method, path, env);
+  }
+
+  private async fetchEnvelope(method: Method, path: string, opts: CallOpts): Promise<Envelope> {
     const url = new URL(this.cfg.apiBase + path);
     if (opts.query) {
       for (const [k, v] of Object.entries(opts.query)) {
@@ -75,21 +121,24 @@ export class BackendClient {
       throw new McpError(ErrorCode.InternalError, "upstream error");
     }
 
-    let env: Envelope;
     try {
-      env = (await res.json()) as Envelope;
+      return (await res.json()) as Envelope;
     } catch {
       console.error(`[backend] ${method} ${path} returned non-JSON`);
       throw new McpError(ErrorCode.InternalError, "upstream returned an unexpected response");
     }
-
-    if (env.code !== 0) {
-      // App-level rejection (bad params, not found, ...). The backend `msg` is
-      // for internal eyes (may contain SQL/paths) — log it, don't echo it.
-      console.error(`[backend] ${method} ${path} app error: ${env.msg ?? "(no msg)"}`);
-      throw new McpError(ErrorCode.InvalidParams, "the backend rejected the request");
-    }
-
-    return env.data ?? {};
   }
+}
+
+function isRecord(v: unknown): v is Record<string, unknown> {
+  return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+
+/**
+ * App-level rejection (bad params, not found, ...). The backend `msg` is for
+ * internal eyes (may contain SQL/paths) — log it, don't echo it.
+ */
+function appRejected(method: Method, path: string, env: Envelope): McpError {
+  console.error(`[backend] ${method} ${path} app error: ${env.msg ?? "(no msg)"}`);
+  return new McpError(ErrorCode.InvalidParams, "the backend rejected the request");
 }
