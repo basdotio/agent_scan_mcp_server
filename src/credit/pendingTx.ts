@@ -27,6 +27,27 @@ export interface PendingTx {
 
 /** Largest suggested limit the backend uses is 1,000,000 (borrow). */
 const MAX_GAS = 10_000_000;
+
+/**
+ * Gas limits measured on a BSC mainnet fork (credit_line_api.md gas table,
+ * spec §9.3 CT-24b). Below these the pool reverts after the owner paid gas:
+ * borrow with `HookStarved` (lowest working limit 875,244); a repay that ends
+ * a frozen line or settles a marked agent's last loan notifies the treasury
+ * hook (lowest working limit 727,620).
+ */
+export const MIN_BORROW_GAS = 900_000;
+export const MIN_RELEASE_REPAY_GAS = 750_000;
+
+export const GAS_TOO_LOW =
+  "后端给的建议 gas 上限低于这笔交易实测所需的最低值，按它发出会失败（gas 照扣）。为安全起见没有返回交易，" +
+  "请稍后重试；如果持续出现请联系我们。";
+
+/** Refuse a suggested gas limit under the measured minimum for this call. */
+export function requireGasAtLeast(what: string, tx: PendingTx, min: number): void {
+  if (tx.gas < min) {
+    throw new CreditUpstreamError(GAS_TOO_LOW, `${what} gas ${tx.gas} < ${min}`);
+  }
+}
 /** firstLine carries two signatures; 16 KiB of calldata is far above any real call. */
 const MAX_DATA_HEX = 2 + 2 * 16_384;
 const ZERO_ADDRESS = /^0x0{40}$/;

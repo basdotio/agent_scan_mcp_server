@@ -9,7 +9,8 @@
  * equal the request; `due = principal + fee`; the transaction is on the
  * configured chain and sent to the configured pool; and the pool.borrow
  * calldata carries the same agentId, amount, term (days × 86400), the
- * requested `to` (the quote does not echo it) and `maxFee == fee`.
+ * requested `to` (the quote does not echo it) and `maxFee == fee`; the gas
+ * limit is at least MIN_BORROW_GAS.
  * `advice` (backend English text) is replaced by our own wording built from
  * the structured fields.
  */
@@ -20,7 +21,7 @@ import { requireDecoded, requirePresent, requireSame, requireSameAddress } from 
 import { formatUtc, optTimestamp } from "../credit/format.js";
 import { qualifyTime } from "../credit/qualify.js";
 import type { CreditDeployment } from "../credit/deployment.js";
-import { toPendingTx, type PendingTx } from "../credit/pendingTx.js";
+import { MIN_BORROW_GAS, requireGasAtLeast, toPendingTx, type PendingTx } from "../credit/pendingTx.js";
 import { bawTxHint, HOSTED_NOTICE } from "../credit/wording.js";
 import { type Raw, optNum } from "./coerce.js";
 
@@ -78,6 +79,7 @@ export function toBorrowQuote(data: Raw, req: BorrowRequest, dep: CreditDeployme
 
   const transaction = toPendingTx(data.transaction, dep.chainId, { what: "borrow", to: dep.pool });
   checkBorrowTx(transaction, req, fee);
+  requireGasAtLeast("borrow", transaction, MIN_BORROW_GAS);
 
   const quote = buildQuote(data, req, fee, due);
   return {

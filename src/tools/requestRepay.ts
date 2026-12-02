@@ -4,6 +4,7 @@ import { Endpoints } from "../backend/endpoints.js";
 import { remindersFromLoans } from "../credit/agentReminders.js";
 import { requireDeployment } from "../credit/deployment.js";
 import { nowSeconds } from "../credit/format.js";
+import { repayReleases } from "../credit/lineState.js";
 import { fetchActiveLoans } from "../credit/loans.js";
 import { creditResult, rejectionPayload } from "../credit/result.js";
 import { LoanId } from "../credit/schemas.js";
@@ -42,9 +43,11 @@ export function registerRequestRepay(server: McpServer, client: BackendClient): 
       if (!res.ok) return creditResult(rejectionPayload(res.reason, res.data), []);
 
       const data = asRaw(res.data);
-      // The active list is both the reminder source and the independent bound on the amount due.
-      const loans = await fetchActiveLoans(client, repayAgentId(data));
-      const quote = toRepayQuote(data, loan_id, nowSeconds(), dep, loans);
+      const agentId = repayAgentId(data);
+      // The active list is both the reminder source and the independent bound on the amount due;
+      // check says whether this repay ends a frozen line / settles a marked agent (gas floor).
+      const [loans, releases] = await Promise.all([fetchActiveLoans(client, agentId), repayReleases(client, agentId)]);
+      const quote = toRepayQuote(data, loan_id, nowSeconds(), dep, loans, releases);
       return creditResult(quote, remindersFromLoans(loans));
     },
   );

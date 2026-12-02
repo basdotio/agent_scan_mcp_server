@@ -16,6 +16,10 @@
  * of this loan in the agent's active list (`GET /credit/loans`, indexed from
  * chain events), so approve amount == due == maxDue == listed principal + fee.
  * Without that list entry no transaction is returned.
+ *
+ * Gas: when the line is frozen or the agent is marked (`releases`), the repay
+ * notifies the treasury hook and its gas limit must be at least
+ * MIN_RELEASE_REPAY_GAS; when that state is unknown the owner is told so.
  */
 import { formatU, toUnitString } from "../credit/amount.js";
 import type { ActiveLoans } from "./creditLoans.js";
@@ -26,7 +30,7 @@ import { type CreditDeployment, requireContract } from "../credit/deployment.js"
 import { CreditUpstreamError } from "../credit/errors.js";
 import { formatUtc, optTimestamp } from "../credit/format.js";
 import { NEVER_QUALIFIES, type QualifyTime, qualifyTime } from "../credit/qualify.js";
-import { toPendingTxList, type PendingTx } from "../credit/pendingTx.js";
+import { MIN_RELEASE_REPAY_GAS, requireGasAtLeast, toPendingTxList, type PendingTx } from "../credit/pendingTx.js";
 import { bawTxHint, HOSTED_NOTICE } from "../credit/wording.js";
 import type { Raw } from "./coerce.js";
 
@@ -77,6 +81,7 @@ export function toRepayQuote(
   now: number,
   dep: CreditDeployment,
   loans: ActiveLoans | undefined,
+  releases: boolean | undefined,
 ) {
   requireSame("loan_id", optUintId(data.loan_id), loanId);
   const agentId = repayAgentId(data);
@@ -87,6 +92,7 @@ export function toRepayQuote(
     { what: "repay", to: dep.pool },
   ]);
   checkRepayTxs(transactions, loanId, agentId, due, dep);
+  if (releases === true) requireGasAtLeast("repay (frozen line / marked agent)", transactions[1], MIN_RELEASE_REPAY_GAS);
 
   const dueAt = optTimestamp(data.due_at);
   const defaultableAt = optTimestamp(data.defaultable_at);
@@ -114,11 +120,16 @@ export function toRepayQuote(
       ...timingLine({ ...state, dueAt, defaultableAt, qualifiesAfter }, now),
       "依次发出 transactions 里的两笔交易：先授权（approve，让资金池取走应还金额），再还款（repay）。任何地址都可以代还。",
       `建议 gas：授权 ${transactions[0].gas}，还款 ${transactions[1].gas}。`,
+      ...(releases === undefined && transactions[1].gas < MIN_RELEASE_REPAY_GAS ? [RELEASE_GAS_UNKNOWN] : []),
       bawTxHint(transactions[0].chain_id),
       HOSTED_NOTICE,
     ],
   };
 }
+
+const RELEASE_GAS_UNKNOWN =
+  "暂时无法确认这条额度是否已冻结、该 agent 是否已被标记未按期归还；如果是，还款交易的 gas 上限至少要 " +
+  `${MIN_RELEASE_REPAY_GAS.toLocaleString("en-US")}，否则会失败。可以先用 credit_record 查看，或重新调用 request_repay。`;
 
 interface RepayTiming {
   past_due?: boolean;

@@ -7,9 +7,11 @@ import {
   LOAN,
   PATH,
   ROUTE,
+  checkRecord,
   loanItem,
   loansPage,
   noLoans,
+  recordData,
   repayQuote,
   repayTransactions,
 } from "./fixtures.js";
@@ -30,9 +32,10 @@ describe("request_repay", () => {
 
     const res = await repay(client, 7);
     expect(isError(res)).toBe(false);
-    expect(calls.map((c) => c.path)).toEqual([PATH.repay, PATH.loans]);
+    expect(calls.map((c) => c.path)).toEqual([PATH.repay, PATH.loans, PATH.check]);
     expect(calls[0].query).toEqual({ loan_id: LOAN });
     expect(calls[1].query).toMatchObject({ agent_id: AGENT, status: "active" });
+    expect(calls[2].query).toEqual({ agent_id: AGENT });
 
     const out = payload(res);
     expect(out).toMatchObject({ ok: true, loan_id: LOAN, agent_id: AGENT, due: DUE, due_u: "5.023333333333333333" });
@@ -162,6 +165,45 @@ describe("request_repay", () => {
     it.each(cases)("%s", async (_name, route) => {
       const { client } = await connect({ [ROUTE.repay]: route, [ROUTE.loans]: () => loansPage([loanItem()]) });
       expect(isError(await repay(client))).toBe(true);
+    });
+  });
+
+  describe("repay gas on a frozen line or a marked agent (L5)", () => {
+    const lineOf = (frozen: boolean) => ({ ...(recordData().line as Record<string, unknown>), frozen });
+    const withGas = (gas: number) => {
+      const [approve, pay] = repayTransactions();
+      return repayQuote({ transactions: [approve, { ...pay, gas }] });
+    };
+    const run = async (check: () => unknown, gas: number) => {
+      const { client } = await connect({
+        [ROUTE.repay]: () => withGas(gas),
+        [ROUTE.loans]: () => loansPage([loanItem()]),
+        [ROUTE.check]: check,
+      });
+      return repay(client);
+    };
+
+    it.each([
+      ["frozen line", () => checkRecord({ line: lineOf(true) })],
+      ["marked agent", () => checkRecord({ line: null, defaulted: true })],
+    ])("%s: refuses a repay gas below 750,000, accepts 800,000", async (_name, check) => {
+      const low = await run(check, 450_000);
+      expect(isError(low)).toBe(true);
+      expect(allText(low)).toContain("gas");
+      expect(isError(await run(check, 749_999))).toBe(true);
+      expect(isError(await run(check, 800_000))).toBe(false);
+    });
+
+    it("normal line: 450,000 is fine and nothing extra is said", async () => {
+      const res = await run(() => checkRecord({ line: lineOf(false) }), 450_000);
+      expect(isError(res)).toBe(false);
+      expect(allText(res)).not.toContain("750,000");
+    });
+
+    it("state unknown (check unavailable): not refused, but the owner is told the higher limit", async () => {
+      const res = await run(() => reject("CREDIT_UNAVAILABLE", { next_step: "retry_later" }), 450_000);
+      expect(isError(res)).toBe(false);
+      expect(payload(res).instructions.join("\n")).toContain("750,000");
     });
   });
 

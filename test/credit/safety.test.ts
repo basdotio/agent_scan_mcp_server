@@ -105,7 +105,9 @@ describe("backend routes", () => {
       calls.length = 0;
       const res = await client.callTool({ name, arguments: args });
       expect(isError(res), name).toBe(false);
-      expect(calls.map((c) => `${c.method} ${c.path}`), name).toEqual([route, "GET /agent/credit/loans"]);
+      // request_repay also reads check (frozen line / marked agent) for the repay gas floor
+      const extra = name === "request_repay" ? ["GET /agent/credit/check"] : [];
+      expect(calls.map((c) => `${c.method} ${c.path}`), name).toEqual([route, "GET /agent/credit/loans", ...extra]);
     }
   });
 });

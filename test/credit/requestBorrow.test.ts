@@ -165,6 +165,18 @@ describe("request_borrow", () => {
     }
   });
 
+  it("refuses a borrow gas limit below 900,000 (HookStarved below ~875,244) (L5)", async () => {
+    for (const [gas, refused] of [[899_999, true], [875_244, true], [900_000, false]] as const) {
+      const { client } = await connect({
+        [ROUTE.borrow]: () => borrowQuote({ transaction: tx(ADDR.pool, borrowData(), gas) }),
+        [ROUTE.loans]: () => noLoans(),
+      });
+      const res = await borrow(client);
+      expect(isError(res), String(gas)).toBe(refused);
+      if (refused) expect(allText(res)).toContain("gas");
+    }
+  });
+
   it("validates inputs before calling the backend", async () => {
     const { client, calls } = await connect({});
     const bad = [
