@@ -2,6 +2,7 @@
  * Runtime configuration, read once from environment at startup.
  * Fails fast if a required value is missing.
  */
+import { isChecksumValid } from "./credit/address.js";
 
 export interface Config {
   apiBase: string;
@@ -88,6 +89,9 @@ const CREDIT_CHAIN_IDS: readonly string[] = ["56", "97"];
 function creditAddress(key: CreditKey, raw: string): string {
   if (!/^0x[0-9a-fA-F]{40}$/.test(raw) || /^0x0{40}$/.test(raw)) {
     throw new Error(`invalid ${CREDIT_ENV[key]}: expected a non-zero 0x-prefixed 20-byte address, got "${raw}"`);
+  }
+  if (!isChecksumValid(raw)) {
+    throw new Error(`invalid ${CREDIT_ENV[key]}: bad EIP-55 checksum in "${raw}" (or write it all in lower case)`);
   }
   return raw.toLowerCase();
 }

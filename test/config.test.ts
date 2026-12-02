@@ -25,12 +25,16 @@ describe("loadConfig: BAS Credit deployment", () => {
     expect(loadConfig().credit.deployment).toBeNull();
   });
 
-  it("all set → pinned deployment, addresses lower-cased", () => {
-    env({ ...CREDIT_ENV, AGENT_SCAN_CREDIT_POOL: "0xABCDEFABCDEFABCDEFABCDEFABCDEFABCDEFABCD" });
+  it("all set → pinned deployment, addresses lower-cased (checksummed input accepted)", () => {
+    env({
+      ...CREDIT_ENV,
+      AGENT_SCAN_CREDIT_POOL: "0xABCDEFABCDEFABCDEFABCDEFABCDEFABCDEFABCD",
+      AGENT_SCAN_CREDIT_TREASURY: "0x5FC8d32690cc91D4c39d9d3abcBD16989F875707",
+    });
     expect(loadConfig().credit.deployment).toEqual({
       chainId: "97",
       pool: "0xabcdefabcdefabcdefabcdefabcdefabcdefabcd",
-      treasury: CREDIT_ENV.AGENT_SCAN_CREDIT_TREASURY,
+      treasury: "0x5fc8d32690cc91d4c39d9d3abcbd16989f875707",
       bond: CREDIT_ENV.AGENT_SCAN_CREDIT_BOND,
       asset: CREDIT_ENV.AGENT_SCAN_CREDIT_ASSET,
       rootId: "1",
@@ -60,6 +64,7 @@ describe("loadConfig: BAS Credit deployment", () => {
     ["treasury is the zero address", { AGENT_SCAN_CREDIT_TREASURY: `0x${"0".repeat(40)}` }],
     ["bond equals the pool", { AGENT_SCAN_CREDIT_BOND: CREDIT_ENV.AGENT_SCAN_CREDIT_POOL }],
     ["root id zero", { AGENT_SCAN_CREDIT_ROOT_ID: "0" }],
+    ["mixed-case address with a wrong EIP-55 checksum", { AGENT_SCAN_CREDIT_POOL: "0x5fC8d32690cc91D4c39d9d3abcBD16989F875707" }],
     ["root id not an integer", { AGENT_SCAN_CREDIT_ROOT_ID: "1.5" }],
   ])("invalid value fails fast: %s", (_name, patch) => {
     env({ ...CREDIT_ENV, ...patch });

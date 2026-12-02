@@ -1,7 +1,20 @@
 /** zod input fragments for the credit tools (credit spec §9.3 parameters). */
 import { z } from "zod";
 import { EvmAddress } from "../schemas.js";
+import { isChecksumValid, isZeroAddress } from "./address.js";
 import { U_AMOUNT_PATTERN } from "./amount.js";
+
+/**
+ * 20-byte address; mixed case must be a correct EIP-55 checksum (all lower or
+ * all upper case claims none and passes).
+ */
+export const ChecksummedAddress = EvmAddress.refine(
+  isChecksumValid,
+  "bad EIP-55 checksum: copy the address exactly, or write it all in lower case",
+);
+
+/** Where borrowed U is sent: any address but the zero address (the tokens would be burned). */
+export const Recipient = ChecksummedAddress.refine((a) => !isZeroAddress(a), "the zero address cannot receive U");
 
 /** uint256 as a decimal string (numbers within the safe range are accepted). */
 export const UintString = z
@@ -48,7 +61,7 @@ export const ConsentMessage = z
   .object({
     agentId: UintString,
     sponsorId: UintString,
-    owner: EvmAddress,
+    owner: ChecksummedAddress,
     maxPremiumBps: UintString,
     nonce: UintString,
     deadline: UintString,
@@ -72,7 +85,7 @@ export const ConsentTypedDataInput = z
         name: z.string().max(64),
         version: z.string().max(16),
         chainId: z.union([z.number().int().positive(), z.string().regex(/^\d{1,12}$/)]),
-        verifyingContract: EvmAddress,
+        verifyingContract: ChecksummedAddress,
       })
       .strict(),
     message: ConsentMessage,

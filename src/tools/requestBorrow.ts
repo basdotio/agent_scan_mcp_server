@@ -1,13 +1,13 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { BackendClient } from "../backend/client.js";
 import { Endpoints } from "../backend/endpoints.js";
-import { AgentId, EvmAddress } from "../schemas.js";
+import { AgentId } from "../schemas.js";
 import { agentReminders } from "../credit/agentReminders.js";
 import { parseUAmount } from "../credit/amount.js";
 import { requireDeployment } from "../credit/deployment.js";
 import { CreditInputError } from "../credit/errors.js";
 import { rejectionPayload, withReminders } from "../credit/result.js";
-import { TermDays, UAmountInput } from "../credit/schemas.js";
+import { Recipient, TermDays, UAmountInput } from "../credit/schemas.js";
 import { describe } from "../credit/wording.js";
 import { asRaw } from "../mappers/coerce.js";
 import { toBorrowQuote } from "../mappers/creditBorrow.js";
@@ -20,7 +20,10 @@ const inputShape = {
   term_days: TermDays.describe(
     "Term in whole days. The quote returns the recommended minimum term and the time after which repaying counts toward a higher line.",
   ),
-  to: EvmAddress.describe("Address that receives the borrowed U; can be any address. The owner should confirm it."),
+  to: Recipient.describe(
+    "Address that receives the borrowed U; any non-zero address (mixed case must be a valid EIP-55 checksum). " +
+      "The owner should confirm it.",
+  ),
 };
 
 const DESCRIPTION = describe(

@@ -8,7 +8,6 @@
  * the next step (spec §10.2, BT-11): anything else is dropped.
  */
 import { z } from "zod";
-import { EvmAddress } from "../schemas.js";
 import { formatU } from "../credit/amount.js";
 import {
   type PublicCheck,
@@ -26,6 +25,7 @@ import { type CreditDeployment, requireContract } from "../credit/deployment.js"
 import { CreditUpstreamError, UPSTREAM_DATA_REFUSED, issuePaths } from "../credit/errors.js";
 import { formatUtc, optTimestamp } from "../credit/format.js";
 import { toPendingTxList, type PendingTx } from "../credit/pendingTx.js";
+import { ChecksummedAddress } from "../credit/schemas.js";
 import { bawTxHint, HOSTED_NOTICE } from "../credit/wording.js";
 import type { Raw } from "./coerce.js";
 
@@ -44,13 +44,13 @@ const ConsentTypedData = z.object({
       name: z.string().max(64),
       version: z.string().max(16),
       chainId: z.number().int().positive(),
-      verifyingContract: EvmAddress,
+      verifyingContract: ChecksummedAddress,
     })
     .strict(),
   message: z.object({
     agentId: DecimalString,
     sponsorId: DecimalString,
-    owner: EvmAddress,
+    owner: ChecksummedAddress,
     maxPremiumBps: DecimalString,
     nonce: DecimalString,
     deadline: DecimalString,

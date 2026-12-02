@@ -273,6 +273,19 @@ describe("credit_record", () => {
     });
   });
 
+  it("refuses a mixed-case address with a wrong EIP-55 checksum before calling the backend (L5)", async () => {
+    const { client, calls } = await connect({ [ROUTE.check]: () => ok({ query: ADDR.owner, agents: [] }) });
+    await expect(
+      client.callTool({ name: "credit_record", arguments: { address: "0x5aaeb6053F3E94C9b9A09f33669435E7Ef1BeAed" } }),
+    ).rejects.toThrow();
+    expect(calls).toHaveLength(0);
+    const res = await client.callTool({
+      name: "credit_record",
+      arguments: { address: "0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed" },
+    });
+    expect(isError(res)).toBe(false);
+  });
+
   it("requires exactly one of agent_id / address / name", async () => {
     const { client, calls } = await connect({ [ROUTE.check]: () => checkNoRecord() });
     const none = await client.callTool({ name: "credit_record", arguments: {} });

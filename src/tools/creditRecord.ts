@@ -1,8 +1,8 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { BackendClient, Query } from "../backend/client.js";
 import { Endpoints } from "../backend/endpoints.js";
-import { AgentId, EvmAddress } from "../schemas.js";
-import { DotAiName } from "../credit/schemas.js";
+import { AgentId } from "../schemas.js";
+import { ChecksummedAddress, DotAiName } from "../credit/schemas.js";
 import { requireDeployment } from "../credit/deployment.js";
 import { CreditInputError } from "../credit/errors.js";
 import { nowSeconds } from "../credit/format.js";
@@ -16,7 +16,7 @@ import type { Raw } from "../mappers/coerce.js";
 
 const inputShape = {
   agent_id: AgentId.optional(),
-  address: EvmAddress.optional().describe("Owner, agent wallet or line holder; returns every linked agent"),
+  address: ChecksummedAddress.optional().describe("Owner, agent wallet or line holder; returns every linked agent"),
   name: DotAiName.optional().describe("Binance Agent ID .ai name; returns every linked agent"),
 };
 

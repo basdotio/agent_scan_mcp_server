@@ -165,6 +165,24 @@ describe("request_borrow", () => {
     }
   });
 
+  it("recipient: refuses the zero address and a mixed-case address with a wrong EIP-55 checksum (L5)", async () => {
+    const { client, calls } = await connect({});
+    await expect(borrow(client, args({ to: `0x${"0".repeat(40)}` }))).rejects.toThrow();
+    await expect(borrow(client, args({ to: "0x5aaeb6053F3E94C9b9A09f33669435E7Ef1BeAed" }))).rejects.toThrow();
+    expect(calls).toHaveLength(0);
+  });
+
+  it("recipient: accepts a correct checksum, all lower case or all upper case (L5)", async () => {
+    const good = "0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed";
+    for (const to of [good, good.toLowerCase(), `0x${good.slice(2).toUpperCase()}`]) {
+      const { client } = await connect({
+        [ROUTE.borrow]: () => borrowQuote({}, { to }),
+        [ROUTE.loans]: () => noLoans(),
+      });
+      expect(isError(await borrow(client, args({ to }))), to).toBe(false);
+    }
+  });
+
   it("refuses backend amounts sent as JSON numbers (L5)", async () => {
     const small = { principal: "5000", fee: 1000, due: "6000" };
     const { client } = await connect({

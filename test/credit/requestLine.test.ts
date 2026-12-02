@@ -308,6 +308,17 @@ describe("request_line", () => {
     expect(calls).toHaveLength(0);
   });
 
+  it("refuses consent addresses with a wrong EIP-55 checksum before calling the backend (L5)", async () => {
+    const { client, calls } = await connect({ [ROUTE.line]: () => ok({}) });
+    const badOwner = "0x5aaeb6053F3E94C9b9A09f33669435E7Ef1BeAed";
+    await expect(requestLine(client, consentMessage({ owner: badOwner }))).rejects.toThrow();
+    const typed = consentTypedData();
+    await expect(
+      requestLine(client, { ...typed, domain: { ...typed.domain, verifyingContract: "0xaBCDefaBCDefabcdefabcdefabcdefabcdefabcd" } }),
+    ).rejects.toThrow();
+    expect(calls).toHaveLength(0);
+  });
+
   it("does not accept unknown fields inside consent (e.g. a key)", async () => {
     const { client, calls } = await connect({ [ROUTE.line]: () => ok({}) });
     await expect(requestLine(client, { ...consentMessage(), privateKey: "0x01" })).rejects.toThrow();
