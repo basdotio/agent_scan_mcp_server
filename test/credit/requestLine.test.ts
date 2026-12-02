@@ -208,6 +208,51 @@ describe("request_line", () => {
     expect(calls).toHaveLength(0);
   });
 
+  describe("refuses more secret shapes, without echoing or logging them (L5)", () => {
+    const words = (sep: string, n = 12) => Array.from({ length: n }, () => "abandon").join(sep);
+    const secrets: Array<[string, string]> = [
+      ["64-byte hex (BIP-39 seed)", "0x" + "1f".repeat(64)],
+      ["64-byte hex without 0x (ed25519 keypair)", "2e".repeat(64)],
+      ["32-byte key with upper-case 0X", "0X" + "3d".repeat(32)],
+      ["64-byte hex with upper-case 0X", "0X" + "4c".repeat(64)],
+      ["comma-separated mnemonic", words(",")],
+      ["comma-and-space mnemonic", words(", ")],
+      ["newline-separated mnemonic", words("\n")],
+      ["upper-case mnemonic", words(" ").toUpperCase()],
+      ["24-word mnemonic with Chinese commas", words("，", 24)],
+      ["quoted 32-byte key", `"0x${"5b".repeat(32)}"`],
+    ];
+    it.each(secrets)("%s", async (_name, secret) => {
+      const spies = (["log", "info", "warn", "error", "debug"] as const).map((m) =>
+        vi.spyOn(console, m).mockImplementation(() => {}),
+      );
+      try {
+        const { client, calls } = await connect({ [ROUTE.line]: () => ok({}) });
+        const res = await requestLine(client, consentMessage(), secret);
+        expect(isError(res)).toBe(true);
+        const text = allText(res);
+        expect(text).toContain("私钥");
+        expect(text).not.toContain(secret);
+        expect(text.toLowerCase()).not.toContain("abandon");
+        expect(calls).toHaveLength(0);
+        const logged = spies.flatMap((s) => s.mock.calls.flat().map(String)).join("\n").toLowerCase();
+        expect(logged).not.toContain(secret.toLowerCase().replace(/^"|"$/g, "").slice(2, 40));
+        expect(logged).not.toContain("abandon");
+      } finally {
+        for (const s of spies) s.mockRestore();
+      }
+    });
+
+    it("still accepts a real 65-byte signature", async () => {
+      const signed = consentMessage();
+      const { client } = await connect({
+        [ROUTE.line]: () => lineReady(signed, nowSec() + 900),
+        [ROUTE.loans]: () => noLoans(),
+      });
+      expect(isError(await requestLine(client, signed, "0x" + "ab".repeat(65)))).toBe(false);
+    });
+  });
+
   it("checks the consent locally (agent mismatch, premium, expired) before calling the backend", async () => {
     const { client, calls } = await connect({ [ROUTE.line]: () => ok({}) });
     const cases = [
