@@ -122,6 +122,25 @@ describe("credit_eligibility", () => {
     expect(isError(await call(client))).toBe(true);
   });
 
+  describe("need_bond: the approve amount must equal tier.amount (M6)", () => {
+    const [, deposit] = bondTransactions();
+    const approveOf = (amount: string) => tx(ADDR.token, encodeCall(SEL.approve, [ADDR.bond, amount]), 100000);
+    const cases: Array<[string, Record<string, unknown>]> = [
+      ["approve for more than the tier", { bond_transactions: [approveOf("25000000000000000000"), deposit] }],
+      ["unlimited approve", { bond_transactions: [approveOf((2n ** 256n - 1n).toString()), deposit] }],
+      ["approve for less than the tier", { bond_transactions: [approveOf("1"), deposit] }],
+      ["no tier to compare with", { tier: undefined }],
+      ["tier without an amount", { tier: { basis: "bond", bonded: true } }],
+    ];
+    it.each(cases)("refuses: %s", async (_name, overrides) => {
+      const { client } = await connect({
+        [ROUTE.eligibility]: () => eligibilityNeedBond(overrides),
+        [ROUTE.loans]: () => noLoans(),
+      });
+      expect(isError(await call(client))).toBe(true);
+    });
+  });
+
   it("rejected (code 1): friendly message, next step and per-check status, no tier or consent", async () => {
     const { client } = await connect({
       [ROUTE.eligibility]: () => eligibilityRejected("OWNER_HAS_LINE", "one_line_per_owner"),

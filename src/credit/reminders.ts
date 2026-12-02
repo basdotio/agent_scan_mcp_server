@@ -18,6 +18,8 @@ export interface OpenLoan {
   amountU?: string;
   /** Principal plus the full fee, in U. */
   dueU?: string;
+  /** Principal plus the full fee, in smallest units (cross-checks the repay quote). */
+  due?: string;
   dueAt: number;
   /** dueAt + grace; after this anyone may mark it (spec F-4). */
   defaultableAt?: number;

@@ -11,12 +11,19 @@
  * configured $U and is approve(pool, due) with the configured pool as spender;
  * the second is sent to the configured pool and is pool.repay(loanId, agentId,
  * due) for this loan and the echoed agent.
+ *
+ * The amount due has an independent bound (M6): it must equal principal + fee
+ * of this loan in the agent's active list (`GET /credit/loans`, indexed from
+ * chain events), so approve amount == due == maxDue == listed principal + fee.
+ * Without that list entry no transaction is returned.
  */
 import { formatU, toUnitString } from "../credit/amount.js";
+import type { ActiveLoans } from "./creditLoans.js";
 import { optUintId } from "../credit/assessment.js";
 import { decodeApprove, decodeRepay } from "../credit/calldata.js";
 import { requireDecoded, requirePresent, requireSame } from "../credit/crossCheck.js";
 import { type CreditDeployment, requireContract } from "../credit/deployment.js";
+import { CreditUpstreamError } from "../credit/errors.js";
 import { formatUtc, optTimestamp } from "../credit/format.js";
 import { NEVER_QUALIFIES, type QualifyTime, qualifyTime } from "../credit/qualify.js";
 import { toPendingTxList, type PendingTx } from "../credit/pendingTx.js";
@@ -41,10 +48,40 @@ function checkRepayTxs(
 
 const optBool = (v: unknown): boolean | undefined => (typeof v === "boolean" ? v : undefined);
 
-export function toRepayQuote(data: Raw, loanId: string, now: number, dep: CreditDeployment) {
+/** The agent the quote is for: whose loans list the amount due is checked against. */
+export function repayAgentId(data: Raw): string {
+  return requirePresent("agent_id", optUintId(data.agent_id));
+}
+
+const unverified = (why: string): string =>
+  `${why}，无法独立核对应还金额（本金加费用），为安全起见没有返回还款交易。请稍后重试；如果持续出现请联系我们。`;
+
+/** principal + fee of this loan in the agent's active list; refuses when it is not there. */
+function listedDue(loans: ActiveLoans | undefined, loanId: string, agentId: string): string {
+  if (loans === undefined) {
+    throw new CreditUpstreamError(unverified("暂时取不到该 agent 的在借列表"), `repay ${loanId}: loans list unavailable`);
+  }
+  const loan = loans.loans.find((l) => l.loanId === loanId);
+  if (loan === undefined) {
+    throw new CreditUpstreamError(
+      unverified(`在 agent ${agentId} 的在借列表里找不到 loan_id ${loanId}（刚借出的可能还没同步）`),
+      `repay ${loanId}: not in agent ${agentId}'s active list`,
+    );
+  }
+  return requirePresent("listed principal + fee", loan.due);
+}
+
+export function toRepayQuote(
+  data: Raw,
+  loanId: string,
+  now: number,
+  dep: CreditDeployment,
+  loans: ActiveLoans | undefined,
+) {
   requireSame("loan_id", optUintId(data.loan_id), loanId);
-  const agentId = requirePresent("agent_id", optUintId(data.agent_id));
+  const agentId = repayAgentId(data);
   const due = requirePresent("due", toUnitString(data.due));
+  requireSame("due vs listed principal + fee", due, listedDue(loans, loanId, agentId));
   const transactions = toPendingTxList(data.transactions, dep.chainId, [
     { what: "repay approve", to: dep.asset },
     { what: "repay", to: dep.pool },

@@ -5,14 +5,17 @@ import {
   AGENT,
   PATH,
   ROUTE,
+  SEL,
   U5,
   bondTransactions,
   consentMessage,
   consentTypedData,
+  encodeCall,
   firstLineTx,
   lineReady,
   lineRejected,
   noLoans,
+  tx,
 } from "./fixtures.js";
 
 const SIG = "0x" + "ab".repeat(65);
@@ -158,6 +161,19 @@ describe("request_line", () => {
     expect(out).toMatchObject({ ok: false, reason: "NEED_BOND", next_step: "deposit_bond" });
     expect(out.tier).toMatchObject({ basis: "bond", bonded: true });
     expect(out.bond_transactions.map((t: { gas: number }) => t.gas)).toEqual([100000, 350000]);
+  });
+
+  it("NEED_BOND on line: refuses bond transactions whose approve is not for tier.amount (M6)", async () => {
+    const [, deposit] = bondTransactions();
+    const { client } = await connect({
+      [ROUTE.line]: () =>
+        lineRejected("NEED_BOND", "deposit_bond", {
+          tier: { basis: "bond", amount: U5, amount_usd: "5", bonded: true },
+          bond_transactions: [tx(ADDR.token, encodeCall(SEL.approve, [ADDR.bond, "25000000000000000000"]), 100000), deposit],
+        }),
+      [ROUTE.loans]: () => noLoans(),
+    });
+    expect(isError(await requestLine(client))).toBe(true);
   });
 
   it("drops a transaction attached to any other rejection", async () => {

@@ -56,7 +56,7 @@ describe("request_repay", () => {
     const later = nowSec() + DAY;
     const { client } = await connect({
       [ROUTE.repay]: () => repayQuote({ qualifies_after: later }),
-      [ROUTE.loans]: () => noLoans(),
+      [ROUTE.loans]: () => loansPage([loanItem()]),
     });
     const out = payload(await repay(client));
     expect(out.qualifies_after).toBe(later);
@@ -66,7 +66,7 @@ describe("request_repay", () => {
   it("qualifies_after null: says it never counts", async () => {
     const { client } = await connect({
       [ROUTE.repay]: () => repayQuote({ qualifies_after: null }),
-      [ROUTE.loans]: () => noLoans(),
+      [ROUTE.loans]: () => loansPage([loanItem()]),
     });
     const out = payload(await repay(client));
     expect(out.qualifies_after).toBeNull();
@@ -87,9 +87,52 @@ describe("request_repay", () => {
     expect(tail).toContain("标记永久有效");
   });
 
-  it("adds the borrowing being repaid to the reminders when the list does not have it yet", async () => {
-    const { client } = await connect({ [ROUTE.repay]: () => repayQuote(), [ROUTE.loans]: () => noLoans() });
-    expect(lastBlock(await repay(client))).toContain(`loan_id ${LOAN}（应还 5.023333333333333333 U）将于`);
+  describe("cross-checks the amount due against the agent's loans list (M6)", () => {
+    it("refuses a due that is not the listed principal + fee, even when approve and maxDue agree with it", async () => {
+      const inflated = "6000000000000000000";
+      const { client } = await connect({
+        [ROUTE.repay]: () => repayQuote({ due: inflated }, { approveAmount: inflated, maxDue: inflated }),
+        [ROUTE.loans]: () => loansPage([loanItem()]),
+      });
+      const res = await repay(client);
+      expect(isError(res)).toBe(true);
+      expect(allText(res)).toContain("不一致");
+    });
+
+    it("refuses when the loans list cannot be fetched, and says why", async () => {
+      const { client } = await connect({
+        [ROUTE.repay]: () => repayQuote(),
+        [ROUTE.loans]: () => reject("CREDIT_UNAVAILABLE", { next_step: "retry_later" }),
+      });
+      const res = await repay(client);
+      expect(isError(res)).toBe(true);
+      expect(allText(res)).toContain("在借列表");
+      expect(allText(res)).toContain("核对应还金额");
+    });
+
+    it("refuses when this loan is not in the agent's active list (e.g. not indexed yet), and says why", async () => {
+      const { client } = await connect({
+        [ROUTE.repay]: () => repayQuote(),
+        [ROUTE.loans]: () => loansPage([loanItem({ loan_id: "8" })]),
+      });
+      const res = await repay(client);
+      expect(isError(res)).toBe(true);
+      expect(allText(res)).toContain(`loan_id ${LOAN}`);
+      expect(allText(res)).toContain("核对应还金额");
+    });
+
+    it("refuses when the listed loan has no fee to add up", async () => {
+      const { client } = await connect({
+        [ROUTE.repay]: () => repayQuote(),
+        [ROUTE.loans]: () => loansPage([loanItem({ fee: undefined })]),
+      });
+      expect(isError(await repay(client))).toBe(true);
+    });
+
+    it("an empty active list is not a confirmation either", async () => {
+      const { client } = await connect({ [ROUTE.repay]: () => repayQuote(), [ROUTE.loans]: () => noLoans() });
+      expect(isError(await repay(client))).toBe(true);
+    });
   });
 
   it("surfaces a business rejection with a friendly message", async () => {
@@ -117,7 +160,7 @@ describe("request_repay", () => {
       ["transactions in the wrong order", () => repayQuote({ transactions: [...repayTransactions()].reverse() })],
     ];
     it.each(cases)("%s", async (_name, route) => {
-      const { client } = await connect({ [ROUTE.repay]: route, [ROUTE.loans]: () => noLoans() });
+      const { client } = await connect({ [ROUTE.repay]: route, [ROUTE.loans]: () => loansPage([loanItem()]) });
       expect(isError(await repay(client))).toBe(true);
     });
   });

@@ -125,8 +125,8 @@ export function toLineRejection(
   }
   if (reason === "NEED_BOND" && data.bond_transactions != null) {
     requireSame("agent_id", optUintId(data.agent_id), agentId);
-    const bond = toBondTransactions(data.bond_transactions, agentId, dep);
     const tier = toTier(data.tier);
+    const bond = toBondTransactions(data.bond_transactions, agentId, dep, tier?.amount);
     return {
       ...base,
       ...(tier ? { tier } : {}),

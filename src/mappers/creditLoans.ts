@@ -49,7 +49,7 @@ function toOpenLoan(item: Raw): OpenLoan[] {
     {
       loanId,
       ...(principal ? { amountU: formatU(principal) } : {}),
-      ...(due ? { dueU: formatU(due) } : {}),
+      ...(due ? { due, dueU: formatU(due) } : {}),
       dueAt,
       ...(defaultableAt !== undefined ? { defaultableAt } : {}),
       ...(qualifiesAfter !== undefined ? { qualifiesAfter } : {}),

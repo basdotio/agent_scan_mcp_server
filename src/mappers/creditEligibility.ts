@@ -21,7 +21,7 @@ import {
 } from "../credit/assessment.js";
 import { decodeApprove, decodeDeposit } from "../credit/calldata.js";
 import { envelopeMismatch, messageMismatch } from "../credit/consent.js";
-import { requireDecoded, requireSame } from "../credit/crossCheck.js";
+import { requireDecoded, requirePresent, requireSame } from "../credit/crossCheck.js";
 import { type CreditDeployment, requireContract } from "../credit/deployment.js";
 import { CreditUpstreamError, UPSTREAM_DATA_REFUSED, issuePaths } from "../credit/errors.js";
 import { formatUtc, optTimestamp } from "../credit/format.js";
@@ -87,10 +87,16 @@ export interface BondTransactions {
 /**
  * `bond_transactions` = [U.approve(bond, amount), bond.deposit(agentId)]
  * (creditLineTx.go BondDeposit). The approve must be sent to the configured
- * $U and name the configured bond contract as spender; the deposit must be
+ * $U, name the configured bond contract as spender and be for exactly the
+ * tier amount (the bond equals the first tier, 5 U; M6); the deposit must be
  * sent to the configured bond contract and be for this agent.
  */
-export function toBondTransactions(raw: unknown, agentId: string, dep: CreditDeployment): BondTransactions {
+export function toBondTransactions(
+  raw: unknown,
+  agentId: string,
+  dep: CreditDeployment,
+  tierAmount: string | undefined,
+): BondTransactions {
   const transactions = toPendingTxList(raw, dep.chainId, [
     { what: "bond approve", to: dep.asset },
     { what: "bond deposit", to: dep.bond },
@@ -99,6 +105,7 @@ export function toBondTransactions(raw: unknown, agentId: string, dep: CreditDep
   const approve = requireDecoded("bond approve", decodeApprove(approveTx.data));
   const deposit = requireDecoded("bond deposit", decodeDeposit(depositTx.data));
   requireContract("bond approve spender", approve.spender, dep.bond);
+  requireSame("bond approve amount vs tier.amount", approve.amount, requirePresent("tier.amount", tierAmount));
   requireSame("bond deposit agentId", deposit.agentId, agentId);
   return { transactions, amountU: formatU(approve.amount) ?? approve.amount };
 }
@@ -138,7 +145,7 @@ export function toEligibility(data: Raw, agentId: string, dep: CreditDeployment)
   const tier = toTier(data.tier);
   const consent = data.consent == null ? null : toConsentTypedData(data.consent, agentId, dep);
   const bond = status === "need_bond" && data.bond_transactions != null
-    ? toBondTransactions(data.bond_transactions, agentId, dep)
+    ? toBondTransactions(data.bond_transactions, agentId, dep, tier?.amount)
     : undefined;
   const nextStep = optNextStep(data.next_step);
   const notes = toNotes(data.notes);
