@@ -92,7 +92,7 @@ describe("credit_eligibility", () => {
     const [approve, deposit] = bondTransactions();
     expect(out.bond_transactions).toEqual([
       { chain_id: "56", to: ADDR.token, data: approve.data, value: "0", gas: 100000 },
-      { chain_id: "56", to: ADDR.bond, data: deposit.data, value: "0", gas: 300000 },
+      { chain_id: "56", to: ADDR.bond, data: deposit.data, value: "0", gas: 350000 },
     ]);
     const text = out.instructions.join("\n");
     expect(text).toContain("先缴押金");

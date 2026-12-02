@@ -2,7 +2,7 @@
  * Backend fixtures, rewritten from the examples in the backend's
  * docs/credit_line_api.md and the json tags in server/api/logic/creditline/,
  * plus the fields the backend is adding: `agent_uid` on check records, `gas`
- * on every transaction (approve 100000, bond deposit 300000), and
+ * on every transaction (approve 100000, bond deposit 350000), and
  * `qualifies_after` on loans items and tx/repay.
  *
  * Transaction calldata is real ABI encoding (checked against `cast calldata`
@@ -132,7 +132,7 @@ export const tx = (to: string, data: string, gas: number, description = "test tr
 
 export const bondTransactions = (agentId = AGENT) => [
   tx(ADDR.token, encodeCall(SEL.approve, [ADDR.bond, U5]), 100000, "Allow the bond contract to take the bond"),
-  tx(ADDR.bond, encodeCall(SEL.deposit, [agentId]), 300000, "Deposit the bond (owner only)"),
+  tx(ADDR.bond, encodeCall(SEL.deposit, [agentId]), 350000, "Deposit the bond (owner only)"),
 ];
 
 // ------------------------------------------------------------------ eligibility / line
@@ -311,7 +311,7 @@ export const repayTransactions = (overrides: Partial<RepayCallArgs> = {}) => {
   const a = { spender: ADDR.pool, approveAmount: DUE, loanId: LOAN, agentId: AGENT, maxDue: DUE, ...overrides };
   return [
     tx(ADDR.token, encodeCall(SEL.approve, [a.spender, a.approveAmount]), 100000, "Allow the pool to take the amount due"),
-    tx(ADDR.pool, encodeCall(SEL.repay, [a.loanId, a.agentId, a.maxDue]), 350000, "Repay in full (anyone may send)"),
+    tx(ADDR.pool, encodeCall(SEL.repay, [a.loanId, a.agentId, a.maxDue]), 450000, "Repay in full (anyone may send)"),
   ];
 };
 

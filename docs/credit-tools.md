@@ -63,7 +63,7 @@
 | `line` | `{agent_id, consent, consent_sig}`，`consent` 只发同意书的 `message`（`agentId`、`sponsorId`、`owner`、`maxPremiumBps`、`nonce`、`deadline`） | 成功：`agent_id`、`status: ready`、`checks`、`next_step`、`notes`、`invite{basis, amount, amount_usd, bonded, expiry}`、`transaction`。拒绝：同样结构带 `reason`；同一 owner 的 `INVITE_PENDING` 附 `invite` 与 `transaction`，`NEED_BOND` 附 `tier` 与 `bond_transactions`；其他拒绝即使带了交易也不透出 |
 | `tx/borrow` | `agent_id`、`amount`（**最小单位**整数字符串）、`term_days`、`to` | `agent_id`、`principal`、`fee`、`due`、`term_days`、`term_seconds`、`due_at`、`defaultable_at`、`counts_toward_qualified`、`qualifies_after`、`recommended_min_term_days`、`meets_recommendation`、`transaction`。不用 `*_usd`（由最小单位自己换算）、`advice`、`sender` |
 | `tx/repay` | `loan_id` | `loan_id`、`agent_id`、`due`、`due_at`、`defaultable_at`、`qualifies_after`、`past_due`、`in_grace`、`markable`、`transactions`（按发送顺序：`approve`、`repay`） |
-| 待发交易 | — | `{chain_id: "56", to, data, value: "0", gas, description}`；建议 gas：`firstLine` 600000、`borrow` 1000000、`repay` 450000（额度冻结或已被标记时 800000）、`approve` 100000、押金 `deposit` 300000 |
+| 待发交易 | — | `{chain_id: "56", to, data, value: "0", gas, description}`；建议 gas：`firstLine` 600000、`borrow` 1000000、`repay` 450000（额度冻结或已被标记时 800000）、`approve` 100000、押金 `deposit` 350000（BSC 主网分叉实测，含基础费）|
 
 ### 原因码
 

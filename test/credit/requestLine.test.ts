@@ -157,7 +157,7 @@ describe("request_line", () => {
     const out = payload(await requestLine(client));
     expect(out).toMatchObject({ ok: false, reason: "NEED_BOND", next_step: "deposit_bond" });
     expect(out.tier).toMatchObject({ basis: "bond", bonded: true });
-    expect(out.bond_transactions.map((t: { gas: number }) => t.gas)).toEqual([100000, 300000]);
+    expect(out.bond_transactions.map((t: { gas: number }) => t.gas)).toEqual([100000, 350000]);
   });
 
   it("drops a transaction attached to any other rejection", async () => {

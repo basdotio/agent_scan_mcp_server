@@ -40,12 +40,12 @@ describe("request_repay", () => {
     const [approve, pay] = repayTransactions();
     expect(out.transactions).toEqual([
       { chain_id: "56", to: ADDR.token, data: approve.data, value: "0", gas: 100000 },
-      { chain_id: "56", to: ADDR.pool, data: pay.data, value: "0", gas: 350000 },
+      { chain_id: "56", to: ADDR.pool, data: pay.data, value: "0", gas: 450000 },
     ]);
     const text = allText(res);
     expect(text).toContain("一次还清");
     expect(text).toContain("先授权");
-    expect(text).toContain("建议 gas：授权 100000，还款 350000");
+    expect(text).toContain("建议 gas：授权 100000，还款 450000");
     expect(text).toContain("baw contract-call preview --binanceChainId 56 --to <to> --inputData <data>");
     expect(text).toContain("现在归还算按时，并计入合格还款");
     for (const w of FORBIDDEN_WORDS) expect(text).not.toContain(w);
