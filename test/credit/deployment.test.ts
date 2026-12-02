@@ -141,10 +141,7 @@ describe("bond transactions: approve on $U for the bond contract, deposit on the
     await refused(
       ROUTE.line,
       () =>
-        lineRejected("NEED_BOND", "deposit_bond", {
-          tier: { basis: "bond", amount: U5, amount_usd: "5", bonded: true },
-          bond_transactions: tamperedBond(),
-        }),
+        lineRejected("NEED_BOND", "deposit_bond", { bond_transactions: tamperedBond() }),
       (c) => line(c),
     );
   });

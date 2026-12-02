@@ -122,15 +122,18 @@ describe("credit_eligibility", () => {
     expect(isError(await call(client))).toBe(true);
   });
 
-  describe("need_bond: the approve amount must equal tier.amount (M6)", () => {
+  describe("need_bond: the approve amount must equal the configured bond amount (M6)", () => {
     const [, deposit] = bondTransactions();
     const approveOf = (amount: string) => tx(ADDR.token, encodeCall(SEL.approve, [ADDR.bond, amount]), 100000);
+    const U25 = "25000000000000000000";
     const cases: Array<[string, Record<string, unknown>]> = [
-      ["approve for more than the tier", { bond_transactions: [approveOf("25000000000000000000"), deposit] }],
+      ["approve for more than the bond", { bond_transactions: [approveOf(U25), deposit] }],
       ["unlimited approve", { bond_transactions: [approveOf((2n ** 256n - 1n).toString()), deposit] }],
-      ["approve for less than the tier", { bond_transactions: [approveOf("1"), deposit] }],
-      ["no tier to compare with", { tier: undefined }],
-      ["tier without an amount", { tier: { basis: "bond", bonded: true } }],
+      ["approve for less than the bond", { bond_transactions: [approveOf("1"), deposit] }],
+      [
+        "approve matching a tampered tier.amount, not the bond amount",
+        { tier: { basis: "bond", amount: U25, amount_usd: "25", bonded: true }, bond_transactions: [approveOf(U25), deposit] },
+      ],
     ];
     it.each(cases)("refuses: %s", async (_name, overrides) => {
       const { client } = await connect({
@@ -157,6 +160,16 @@ describe("credit_eligibility", () => {
       [ROUTE.loans]: () => noLoans(),
     });
     expect(payload(await call(client)).tier).toEqual({ basis: "agent_id", basis_label: "Agent ID（免押金）", bonded: false });
+  });
+
+  it("need_bond without a tier: the bond transactions are still checked against the configured amount", async () => {
+    const { client } = await connect({
+      [ROUTE.eligibility]: () => eligibilityNeedBond({ tier: undefined }),
+      [ROUTE.loans]: () => noLoans(),
+    });
+    const res = await call(client);
+    expect(isError(res)).toBe(false);
+    expect(payload(res).bond_transactions).toHaveLength(2);
   });
 
   it("rejected (code 1): friendly message, next step and per-check status, no tier or consent", async () => {

@@ -167,38 +167,37 @@ describe("request_line", () => {
     expect(out.message).toContain("无法附上可发出的交易");
   });
 
-  it("NEED_BOND on line returns the bond transactions", async () => {
+  it("NEED_BOND on line, as the backend serves it (code 1, status rejected, no tier), returns the bond transactions", async () => {
     const { client } = await connect({
-      [ROUTE.line]: () =>
-        lineRejected("NEED_BOND", "deposit_bond", {
-          status: "need_bond",
-          tier: { basis: "bond", amount: U5, amount_usd: "5", bonded: true },
-          bond_transactions: bondTransactions(),
-        }),
+      [ROUTE.line]: () => lineRejected("NEED_BOND", "deposit_bond", { bond_transactions: bondTransactions() }),
       [ROUTE.loans]: () => noLoans(),
     });
-    const out = payload(await requestLine(client));
+    const res = await requestLine(client);
+    expect(isError(res), allText(res)).toBe(false);
+    const out = payload(res);
     expect(out).toMatchObject({ ok: false, reason: "NEED_BOND", next_step: "deposit_bond" });
-    expect(out.tier).toMatchObject({ basis: "bond", bonded: true });
+    expect(out).not.toHaveProperty("tier");
     expect(out.bond_transactions.map((t: { gas: number }) => t.gas)).toEqual([100000, 350000]);
+    expect(out.instructions.join("\n")).toContain("授权押金合约取走 5 U");
   });
 
-  it("NEED_BOND on line: refuses bond transactions whose approve is not for tier.amount (M6)", async () => {
+  it("NEED_BOND on line: refuses an approve that is not for the configured bond amount", async () => {
     const [, deposit] = bondTransactions();
-    const { client } = await connect({
-      [ROUTE.line]: () =>
-        lineRejected("NEED_BOND", "deposit_bond", {
-          tier: { basis: "bond", amount: U5, amount_usd: "5", bonded: true },
-          bond_transactions: [tx(ADDR.token, encodeCall(SEL.approve, [ADDR.bond, "25000000000000000000"]), 100000), deposit],
-        }),
-      [ROUTE.loans]: () => noLoans(),
-    });
-    expect(isError(await requestLine(client))).toBe(true);
+    for (const amount of ["25000000000000000000", "4999999999999999999", (2n ** 256n - 1n).toString()]) {
+      const { client } = await connect({
+        [ROUTE.line]: () =>
+          lineRejected("NEED_BOND", "deposit_bond", {
+            bond_transactions: [tx(ADDR.token, encodeCall(SEL.approve, [ADDR.bond, amount]), 100000), deposit],
+          }),
+        [ROUTE.loans]: () => noLoans(),
+      });
+      expect(isError(await requestLine(client)), amount).toBe(true);
+    }
   });
 
   it("NEED_BOND without bond transactions does not point at a field that is not there (L5)", async () => {
     const { client } = await connect({
-      [ROUTE.line]: () => lineRejected("NEED_BOND", "deposit_bond", { status: "need_bond" }),
+      [ROUTE.line]: () => lineRejected("NEED_BOND", "deposit_bond"),
       [ROUTE.loans]: () => noLoans(),
     });
     const out = payload(await requestLine(client));
@@ -210,11 +209,7 @@ describe("request_line", () => {
 
   it("NEED_BOND with bond transactions points at them", async () => {
     const { client } = await connect({
-      [ROUTE.line]: () =>
-        lineRejected("NEED_BOND", "deposit_bond", {
-          tier: { basis: "bond", amount: U5, amount_usd: "5", bonded: true },
-          bond_transactions: bondTransactions(),
-        }),
+      [ROUTE.line]: () => lineRejected("NEED_BOND", "deposit_bond", { bond_transactions: bondTransactions() }),
       [ROUTE.loans]: () => noLoans(),
     });
     expect(payload(await requestLine(client)).message).toContain("bond_transactions");

@@ -204,12 +204,14 @@ export const eligibilityNeedBond = (overrides: Record<string, unknown> = {}) =>
     ...overrides,
   });
 
-/** `status = rejected`: code 1, same structure, no tier (null) and no consent. */
+/**
+ * `status = rejected`: code 1, same structure; `tier` and `consent` are absent
+ * (creditLinePublic.go: omitempty, no tier when rejected).
+ */
 export const eligibilityRejected = (reason: string, nextStep: string, overrides: Record<string, unknown> = {}) =>
   reject(reason, {
     agent_id: AGENT,
     status: "rejected",
-    tier: null,
     checks: [
       { id: "C-1", status: "pass" },
       { id: "C-4", status: "fail" },
@@ -248,11 +250,15 @@ export const lineReady = (consent: ConsentMsg, expiry: number, overrides: Record
     ...overrides,
   });
 
+/**
+ * Line rejection as served (creditLineIssue.go / creditLinePublic.go): code 1,
+ * `status: "rejected"`, no `tier`. NEED_BOND adds only `bond_transactions`,
+ * INVITE_PENDING `invite` + `transaction`.
+ */
 export const lineRejected = (reason: string, nextStep: string, overrides: Record<string, unknown> = {}) =>
   reject(reason, {
     agent_id: AGENT,
     status: "rejected",
-    tier: null,
     checks: lineChecks,
     next_step: nextStep,
     notes: [],

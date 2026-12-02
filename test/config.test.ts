@@ -9,6 +9,7 @@ const CREDIT_ENV = {
   AGENT_SCAN_CREDIT_BOND: "0x5555555555555555555555555555555555555555",
   AGENT_SCAN_CREDIT_ASSET: "0x4444444444444444444444444444444444444444",
   AGENT_SCAN_CREDIT_ROOT_ID: "1",
+  AGENT_SCAN_CREDIT_BOND_AMOUNT: "5000000000000000000",
 };
 
 function env(vars: Record<string, string | undefined>): void {
@@ -38,7 +39,15 @@ describe("loadConfig: BAS Credit deployment", () => {
       bond: CREDIT_ENV.AGENT_SCAN_CREDIT_BOND,
       asset: CREDIT_ENV.AGENT_SCAN_CREDIT_ASSET,
       rootId: "1",
+      bondAmount: "5000000000000000000",
     });
+  });
+
+  it("the bond amount is the seventh required setting", () => {
+    env({ ...CREDIT_ENV, AGENT_SCAN_CREDIT_BOND_AMOUNT: undefined });
+    expect(() => loadConfig()).toThrow(/missing AGENT_SCAN_CREDIT_BOND_AMOUNT/);
+    env({ AGENT_SCAN_CREDIT_BOND_AMOUNT: "5000000000000000000" });
+    expect(() => loadConfig()).toThrow(/incomplete/);
   });
 
   it("partly set → fails fast naming what is missing", () => {
@@ -66,6 +75,9 @@ describe("loadConfig: BAS Credit deployment", () => {
     ["root id zero", { AGENT_SCAN_CREDIT_ROOT_ID: "0" }],
     ["mixed-case address with a wrong EIP-55 checksum", { AGENT_SCAN_CREDIT_POOL: "0x5fC8d32690cc91D4c39d9d3abcBD16989F875707" }],
     ["root id not an integer", { AGENT_SCAN_CREDIT_ROOT_ID: "1.5" }],
+    ["bond amount zero", { AGENT_SCAN_CREDIT_BOND_AMOUNT: "0" }],
+    ["bond amount in U instead of smallest units", { AGENT_SCAN_CREDIT_BOND_AMOUNT: "5.0" }],
+    ["bond amount in exponent form", { AGENT_SCAN_CREDIT_BOND_AMOUNT: "5e18" }],
   ])("invalid value fails fast: %s", (_name, patch) => {
     env({ ...CREDIT_ENV, ...patch });
     expect(() => loadConfig()).toThrow(/AGENT_SCAN_CREDIT_/);

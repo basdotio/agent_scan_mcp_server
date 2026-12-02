@@ -37,6 +37,11 @@ export interface CreditDeployment {
   asset: string;
   /** The treasury's ERC-8004 root id: the consent's sponsorId. */
   rootId: string;
+  /**
+   * InviteBond.amount() in $U smallest units (immutable; the first tier, 5 U):
+   * every bond approve must be for exactly this.
+   */
+  bondAmount: string;
 }
 
 export interface CreditSettings {
@@ -79,6 +84,7 @@ const CREDIT_ENV = {
   bond: "AGENT_SCAN_CREDIT_BOND",
   asset: "AGENT_SCAN_CREDIT_ASSET",
   rootId: "AGENT_SCAN_CREDIT_ROOT_ID",
+  bondAmount: "AGENT_SCAN_CREDIT_BOND_AMOUNT",
 } as const;
 
 type CreditKey = keyof typeof CREDIT_ENV;
@@ -97,9 +103,9 @@ function creditAddress(key: CreditKey, raw: string): string {
 }
 
 /**
- * All six AGENT_SCAN_CREDIT_* set → the pinned deployment; none set → null
- * (credit tools refuse); some set → startup error, so a half-configured
- * deployment never silently runs.
+ * All seven AGENT_SCAN_CREDIT_* deployment settings set → the pinned
+ * deployment; none set → null (credit tools refuse); some set → startup
+ * error, so a half-configured deployment never silently runs.
  */
 function loadCreditDeployment(): CreditDeployment | null {
   const raw = Object.fromEntries(
@@ -120,11 +126,25 @@ function loadCreditDeployment(): CreditDeployment | null {
   if (!/^[1-9]\d{0,77}$/.test(raw.rootId)) {
     throw new Error(`invalid ${CREDIT_ENV.rootId}: expected a positive decimal integer, got "${raw.rootId}"`);
   }
+  if (!/^[1-9]\d{0,77}$/.test(raw.bondAmount)) {
+    throw new Error(
+      `invalid ${CREDIT_ENV.bondAmount}: expected a positive integer in $U smallest units ` +
+        `(5 U = 5000000000000000000), got "${raw.bondAmount}"`,
+    );
+  }
   const [pool, treasury, bond, asset] = CONTRACT_KEYS.map((k) => creditAddress(k, raw[k]));
   if (new Set([pool, treasury, bond, asset]).size !== CONTRACT_KEYS.length) {
     throw new Error(`invalid BAS Credit config: ${CONTRACT_KEYS.map((k) => CREDIT_ENV[k]).join(", ")} must all differ`);
   }
-  return { chainId: raw.chainId as CreditDeployment["chainId"], pool, treasury, bond, asset, rootId: raw.rootId };
+  return {
+    chainId: raw.chainId as CreditDeployment["chainId"],
+    pool,
+    treasury,
+    bond,
+    asset,
+    rootId: raw.rootId,
+    bondAmount: raw.bondAmount,
+  };
 }
 
 export function loadConfig(): Config {

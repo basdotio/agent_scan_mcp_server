@@ -26,11 +26,12 @@
 | `AGENT_SCAN_CREDIT_BOND` | InviteBond：`deposit` 的目标、押金 approve 的 spender | 无 |
 | `AGENT_SCAN_CREDIT_ASSET` | $U：每笔 `approve` 都必须发往它 | 无 |
 | `AGENT_SCAN_CREDIT_ROOT_ID` | 金库的 ERC-8004 root 编号：同意书的 `sponsorId` | 无 |
+| `AGENT_SCAN_CREDIT_BOND_AMOUNT` | 押金金额，$U 最小单位的十进制整数（InviteBond 的 `amount()`，不可变，等于首档 5 U = `5000000000000000000`）：押金 `approve` 的金额必须正好是它 | 无 |
 | `AGENT_SCAN_CREDIT_RECORD_LOAN_LOOKUPS` | `credit_record` 每次最多为几个有在借的 agent 拉 `loans`（`0..20`） | `5` |
 
-- 六个部署变量**全设或全不设**。全不设：服务照常启动（7 个查询工具不受影响），5 个信用工具对任何调用都返回"BAS Credit 工具未配置"的错误，不请求后端、不返回任何交易或同意书（fail closed），启动日志告警。只设了一部分、链 ID 不是 56/97、地址不是非零 20 字节、混合大小写但 EIP-55 校验和不对、四个合约地址有重复、root 编号不是正整数：启动直接失败并指出是哪个变量。
+- 七个部署变量（链 ID、四个合约地址、root、押金金额）**全设或全不设**。全不设：服务照常启动（7 个查询工具不受影响），5 个信用工具对任何调用都返回"BAS Credit 工具未配置"的错误，不请求后端、不返回任何交易或同意书（fail closed），启动日志告警。只设了一部分、链 ID 不是 56/97、地址不是非零 20 字节、混合大小写但 EIP-55 校验和不对、四个合约地址有重复、root 编号不是正整数、押金金额不是正的最小单位整数（`5.0`、`5e18` 都不行）：启动直接失败并指出是哪个变量。
 - 地址统一按小写比较。EIP-712 的 `name` / `version` 用合约常量：资金池 `"BAS Credit"` / `"1"`（同意书的域）；金库 `"BAS Credit Treasury"` / `"1"` 只用于后端签的邀请，owner 不签，本服务不涉及。
-- 本地联调（`e2e-local`，链 97）把 `state/deployment.env` 里的 `POOL`、`TREASURY`、`BOND`、`ASSET`、`ROOT_ID` 对应设上即可。
+- 本地联调（`e2e-local`，链 97）把 `state/deployment.env` 里的 `POOL`、`TREASURY`、`BOND`、`ASSET`、`ROOT_ID` 对应设上，押金金额填 `5000000000000000000`。
 
 ## 安全约束
 
@@ -55,7 +56,7 @@
 
 - `request_borrow`：回显的 `agent_id`、`principal`、`term_days`（以及 `term_seconds`）等于请求；`due == principal + fee`；`pool.borrow(agentId, amount, term, to, maxFee)` 的 `agentId`、`amount`、`term == term_days × 86400`、`to`（报价不回显收款地址，只能从 calldata 核对）与请求一致，`maxFee == fee`。
 - `request_repay`：回显的 `loan_id` 等于请求；正好两笔；`approve(spender, amount)` 的 `amount == due`；`repay(loanId, expectedAgentId, maxDue)` 的 `loanId` 是本笔、`expectedAgentId` 是回显的 `agent_id`、`maxDue == due`。**`due` 还要等于该 agent 在借列表（`loans?status=active`）里这一笔的 本金 + 费用**；列表取不到、列表里没有这一笔（刚借出、索引还没同步）或缺本金 / 费用时，不返回交易并说明原因。
-- 缴押金：`approve` 的金额必须等于 `tier.amount`（首档 5 U）；没有档位或档位没有金额时不返回押金交易。`deposit(agentId)` 是本 agent。
+- 缴押金：`approve` 的金额必须正好等于配置的 `AGENT_SCAN_CREDIT_BOND_AMOUNT`，不看后端的 `tier.amount`（line 的 `NEED_BOND` 根本不带 `tier`）。`deposit(agentId)` 是本 agent。
 - `request_line`（成功与带交易的 `INVITE_PENDING`）：`firstLine` 的 `id` 是本 agent，内嵌的同意书与本次提交的逐字段相同、`sponsorId` 是 root、`maxPremiumBps == 0`；展示给 owner 的邀请金额、是否押金、过期时间取自 calldata，并要求与后端 `invite` 一致。
 - `amount_usd`（档位、邀请、`credit_record` 的额度与未按期归还记录）必须正好等于旁边的金额（邀请按 calldata 里的金额；1 U 按 1 美元，`"5.0"` 与 `"5"` 等价），不一致整个结果不返回；没有可比的金额时丢弃 `amount_usd`。
 
@@ -92,7 +93,7 @@
 
 - `credit_eligibility`、`request_line`、`request_borrow` 各调一次；`request_repay` 用报价回显的 `agent_id` 调（同一份列表也用来核对应还金额）。查询失败时提示"暂时无法确认是否有在借"。
 - 出错路径也附提醒（spec §9.4）：上面四个工具在后端已被请求之后的拒绝（报价或交易不符、同意书不符、gas 过低、后端内部错误等）返回 `isError`，第一块是错误说明，最后一块仍是提醒。`request_repay` 的业务拒绝（`LOAN_NOT_FOUND` 等）不带 agent，无从提醒；本地入参校验失败（不请求后端）也不附提醒。
-- `NEED_BOND` 没有附上缴押金交易时（line 的拒绝没带 `bond_transactions`，或 eligibility 以 `code: 1` 返回），提示改为"重新调用 credit_eligibility 获取缴押金的两笔交易"，不再指向不存在的 `bond_transactions`。
+- `NEED_BOND` 没有附上缴押金交易时（line 的拒绝没带 `bond_transactions`，或 eligibility 意外以 `code: 1` 返回），提示改为"重新调用 credit_eligibility 获取缴押金的两笔交易"，不再指向不存在的 `bond_transactions`。
 - `credit_record` 只在 `check` 的 `repayment.active_loans > 0` 时调，并在记录里输出 `active_loans_detail`；查询失败时退回 `check` 的汇总字段（`active_loans`、`principal_out_usd`、`next_due_at`、`past_due`），并说明暂时取不到每笔的 `loan_id`。
 - 是否计入合格还款只看后端给的 `qualifies_after`，不按"借出 + 7 天"推算（测试网的合格持有期只有 20 分钟）：是时间则此后、到期前归还才计入；为 `null` 或晚于 `due_at` 视为这笔永远不计入；缺失时不做任何说明。
 
@@ -104,8 +105,8 @@
 |---|---|---|
 | `check` | `agent_id` / `address` / `name` 之一 | `agent_id` 查询为单个记录；`address`、`name` 为 `{query, agents: [...]}`。记录：`agent_id`、`agent_uid`（可为 `null`）、`name`（可为 `null`）、`has_record`；有记录时再取 `line`（无额度为 `null`）`{amount, amount_usd, available_usd, backer, bonded, basis, opened_at, frozen}`、`repayment{loans_repaid, qualified, on_time, late, repaid_by_other, paid_to_other, volume_repaid_usd, fees_paid_usd, active_loans, principal_out_usd, next_due_at, past_due}`、`raise_progress{next_line_usd, qualified_needed, days_needed, blocked_by_late}`、`defaulted`、`default{at, amount, amount_usd, tx}`（单个对象）、`owner_defaulted`、`enrolled_at`、`evidence{pool, treasury, first_tx, last_tx}`。**丢弃** `score_onchain` |
 | `loans` | `agent_id`、`status=active`、`page=1`、`page_size=100` | `total`、`items[].{loan_id, principal, fee, due_at, defaultable_at, qualifies_after, status}`。只用在借，`closed_at`、`timeliness`（`early` / `on_time` / `in_grace` / `after_grace`）、`qualified`、`payer_relation`、`to_relation`、`borrow_tx`、`close_tx` 不读 |
-| `eligibility` | `agent_id` | `agent_id`（须等于请求）、`status`（`ready` / `need_bond`；`rejected` 走 `code: 1`）、`reason`（`NEED_BOND`）、`tier{basis, amount, amount_usd, bonded}`、`checks[{id, status}]`、`next_step`、`notes[]`、`consent`（完整 EIP-712：`types`、`primaryType`、`domain{name, version, chainId, verifyingContract}`、`message`，`message` 的数都是十进制字符串）、`bond_transactions`（`need_bond` 时 `[approve, deposit]`）。拒绝时另有 `retry_at`（`EPOCH_FULL`、`TRUST_FULL`） |
-| `line` | `{agent_id, consent, consent_sig}`，`consent` 只发同意书的 `message`（`agentId`、`sponsorId`、`owner`、`maxPremiumBps`、`nonce`、`deadline`） | 成功：`agent_id`、`status: ready`、`checks`、`next_step`、`notes`、`invite{basis, amount, amount_usd, bonded, expiry}`、`transaction`。拒绝：同样结构带 `reason`；同一 owner 的 `INVITE_PENDING` 附 `invite` 与 `transaction`，`NEED_BOND` 附 `tier` 与 `bond_transactions`；其他拒绝即使带了交易也不透出 |
+| `eligibility` | `agent_id` | `agent_id`（须等于请求）、`status`（`ready` / `need_bond`，都是 `code: 0`；`need_bond` 带 `tier`；`rejected` 走 `code: 1` 且不带 `tier`、`consent`）、`reason`（`NEED_BOND`）、`tier{basis, amount, amount_usd, bonded}`、`checks[{id, status}]`、`next_step`、`notes[]`、`consent`（完整 EIP-712：`types`、`primaryType`、`domain{name, version, chainId, verifyingContract}`、`message`，`message` 的数都是十进制字符串）、`bond_transactions`（`need_bond` 时 `[approve, deposit]`）。拒绝时另有 `retry_at`（`EPOCH_FULL`、`TRUST_FULL`） |
+| `line` | `{agent_id, consent, consent_sig}`，`consent` 只发同意书的 `message`（`agentId`、`sponsorId`、`owner`、`maxPremiumBps`、`nonce`、`deadline`） | 成功：`agent_id`、`status: ready`、`checks`、`next_step`、`notes`、`invite{basis, amount, amount_usd, bonded, expiry}`、`transaction`。拒绝：`code: 1`、`status: "rejected"`、带 `reason`，**不带 `tier`**；同一 owner 的 `INVITE_PENDING` 附 `invite` 与 `transaction`，`NEED_BOND` 只附 `bond_transactions`（工具输出里也没有 `tier`）；其他拒绝即使带了交易也不透出 |
 | `tx/borrow` | `agent_id`、`amount`（**最小单位**整数字符串）、`term_days`、`to` | `agent_id`、`principal`、`fee`、`due`、`term_days`、`term_seconds`、`due_at`、`defaultable_at`、`counts_toward_qualified`、`qualifies_after`、`recommended_min_term_days`、`meets_recommendation`、`transaction`。不用 `*_usd`（由最小单位自己换算）、`advice`、`sender` |
 | `tx/repay` | `loan_id` | `loan_id`、`agent_id`、`due`、`due_at`、`defaultable_at`、`qualifies_after`、`past_due`、`in_grace`、`markable`、`transactions`（按发送顺序：`approve`、`repay`） |
 | 待发交易 | — | `{chain_id: "56", to, data, value: "0", gas, description}`；建议 gas：`firstLine` 600000、`borrow` 1000000、`repay` 450000（额度冻结或已被标记时 800000）、`approve` 100000、押金 `deposit` 350000（BSC 主网分叉实测，含基础费）|

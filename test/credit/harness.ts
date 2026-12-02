@@ -29,6 +29,8 @@ export const TEST_DEPLOYMENT: CreditDeployment = {
   bond: CONTRACTS.bond,
   asset: CONTRACTS.token,
   rootId: ROOT_ID,
+  /** InviteBond.amount(): the first tier, 5 U. */
+  bondAmount: "5000000000000000000",
 };
 
 export const TEST_CREDIT: CreditSettings = { deployment: TEST_DEPLOYMENT, recordLoanLookups: 5 };

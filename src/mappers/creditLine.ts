@@ -2,9 +2,10 @@
  * Map `POST /credit/line` (creditLinePublic.go `LineResponse`):
  *   success (code 0, status ready): public assessment + `invite{basis, amount,
  *     amount_usd, bonded, expiry}` + `transaction` (treasury.firstLine);
- *   rejection (code 1): same structure with `reason`. Same-owner
- *     INVITE_PENDING adds the pending invite and its `transaction`; NEED_BOND
- *     adds `bond_transactions`. Other rejections carry no transaction.
+ *   rejection (code 1, `status: "rejected"`, no `tier`): same structure with
+ *     `reason`. Same-owner INVITE_PENDING adds the pending invite and its
+ *     `transaction`; NEED_BOND adds only `bond_transactions` (checked against
+ *     the configured bond amount). Other rejections carry no transaction.
  *
  * The firstLine transaction must be on the configured chain and sent to the
  * configured treasury; its calldata is decoded and must be for this agent and
@@ -13,7 +14,7 @@
  * and must match the backend's.
  */
 import { formatU } from "../credit/amount.js";
-import { type InviteOut, type TierOut, optUintId, toChecks, toInvite, toNotes, optNextStep, toTier } from "../credit/assessment.js";
+import { type InviteOut, optUintId, toChecks, toInvite, toNotes, optNextStep } from "../credit/assessment.js";
 import { decodeFirstLine, type FirstLineCall } from "../credit/calldata.js";
 import { requireDecoded, requireSame, requireSameAddress } from "../credit/crossCheck.js";
 import type { CreditDeployment } from "../credit/deployment.js";
@@ -101,7 +102,6 @@ export function toLineOffer(data: Raw, agentId: string, consent: ConsentMessageI
 }
 
 export interface LineRejection extends Rejection {
-  tier?: TierOut;
   invite?: InviteOut;
   transaction?: PendingTx;
   bond_transactions?: PendingTx[];
@@ -126,11 +126,9 @@ export function toLineRejection(
   }
   if (bondTxs) {
     requireSame("agent_id", optUintId(data.agent_id), agentId);
-    const tier = toTier(data.tier);
-    const bond = toBondTransactions(data.bond_transactions, agentId, dep, tier?.amount);
+    const bond = toBondTransactions(data.bond_transactions, agentId, dep);
     return {
       ...base,
-      ...(tier ? { tier } : {}),
       bond_transactions: bond.transactions,
       instructions: [
         ...bondInstructions(bond),

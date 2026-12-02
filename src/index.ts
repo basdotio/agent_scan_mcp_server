@@ -126,7 +126,7 @@ app.listen(cfg.port, () => {
   } else {
     console.log(
       `BAS Credit pinned to chain ${credit.chainId}: pool ${credit.pool} treasury ${credit.treasury} ` +
-        `bond ${credit.bond} asset ${credit.asset} root ${credit.rootId}`,
+        `bond ${credit.bond} (amount ${credit.bondAmount}) asset ${credit.asset} root ${credit.rootId}`,
     );
   }
 });
