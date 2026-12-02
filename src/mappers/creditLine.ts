@@ -116,14 +116,15 @@ export function toLineRejection(
   dep: CreditDeployment,
 ): LineRejection {
   const pendingTx = reason === "INVITE_PENDING" && data.transaction != null;
-  const base = rejectionPayload(reason, data, { hasTransaction: pendingTx });
+  const bondTxs = reason === "NEED_BOND" && data.bond_transactions != null;
+  const base = rejectionPayload(reason, data, { hasTransaction: pendingTx || bondTxs });
   if (pendingTx) {
     requireSame("agent_id", optUintId(data.agent_id), agentId);
     const { tx: transaction, call } = firstLineOf(data.transaction, agentId, consent, dep);
     const invite = inviteOf(call, data.invite);
     return { ...base, invite, transaction, instructions: sendInstructions(transaction, invite, true) };
   }
-  if (reason === "NEED_BOND" && data.bond_transactions != null) {
+  if (bondTxs) {
     requireSame("agent_id", optUintId(data.agent_id), agentId);
     const tier = toTier(data.tier);
     const bond = toBondTransactions(data.bond_transactions, agentId, dep, tier?.amount);

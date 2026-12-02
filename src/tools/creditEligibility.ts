@@ -4,7 +4,7 @@ import { Endpoints } from "../backend/endpoints.js";
 import { AgentId } from "../schemas.js";
 import { agentReminders } from "../credit/agentReminders.js";
 import { requireDeployment } from "../credit/deployment.js";
-import { creditResult, rejectionPayload } from "../credit/result.js";
+import { rejectionPayload, withReminders } from "../credit/result.js";
 import { describe } from "../credit/wording.js";
 import { asRaw } from "../mappers/coerce.js";
 import { toEligibility } from "../mappers/creditEligibility.js";
@@ -29,11 +29,13 @@ export function registerCreditEligibility(server: McpServer, client: BackendClie
     },
     async ({ agent_id }) => {
       const dep = requireDeployment(client.credit.deployment);
-      const res = await client.getOutcome(Endpoints.creditEligibility, { agent_id });
-      const body = res.ok
-        ? toEligibility(asRaw(res.data), agent_id, dep)
-        : rejectionPayload(res.reason, res.data);
-      return creditResult(body, await agentReminders(client, agent_id));
+      return withReminders(
+        async () => {
+          const res = await client.getOutcome(Endpoints.creditEligibility, { agent_id });
+          return res.ok ? toEligibility(asRaw(res.data), agent_id, dep) : rejectionPayload(res.reason, res.data);
+        },
+        () => agentReminders(client, agent_id),
+      );
     },
   );
 }

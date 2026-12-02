@@ -196,6 +196,30 @@ describe("request_line", () => {
     expect(isError(await requestLine(client))).toBe(true);
   });
 
+  it("NEED_BOND without bond transactions does not point at a field that is not there (L5)", async () => {
+    const { client } = await connect({
+      [ROUTE.line]: () => lineRejected("NEED_BOND", "deposit_bond", { status: "need_bond" }),
+      [ROUTE.loans]: () => noLoans(),
+    });
+    const out = payload(await requestLine(client));
+    expect(out).toMatchObject({ ok: false, reason: "NEED_BOND" });
+    expect(out).not.toHaveProperty("bond_transactions");
+    expect(out.message).not.toContain("bond_transactions");
+    expect(out.message).toContain("credit_eligibility");
+  });
+
+  it("NEED_BOND with bond transactions points at them", async () => {
+    const { client } = await connect({
+      [ROUTE.line]: () =>
+        lineRejected("NEED_BOND", "deposit_bond", {
+          tier: { basis: "bond", amount: U5, amount_usd: "5", bonded: true },
+          bond_transactions: bondTransactions(),
+        }),
+      [ROUTE.loans]: () => noLoans(),
+    });
+    expect(payload(await requestLine(client)).message).toContain("bond_transactions");
+  });
+
   it("drops a transaction attached to any other rejection", async () => {
     const signed = consentMessage();
     const { client } = await connect({

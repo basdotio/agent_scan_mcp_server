@@ -8,7 +8,7 @@ import { envelopeMismatch } from "../credit/consent.js";
 import { type CreditDeployment, requireDeployment } from "../credit/deployment.js";
 import { CreditInputError } from "../credit/errors.js";
 import { nowSeconds } from "../credit/format.js";
-import { creditResult } from "../credit/result.js";
+import { withReminders } from "../credit/result.js";
 import { ConsentInput, type ConsentInputValue, type ConsentMessageInput, consentMessageOf } from "../credit/schemas.js";
 import { MAX_SIGNATURE_BYTES, validateSignature } from "../credit/secrets.js";
 import { describe } from "../credit/wording.js";
@@ -89,16 +89,20 @@ export function registerRequestLine(server: McpServer, client: BackendClient): v
       const signature = validateSignature(consent_sig);
       const message = checkConsent(consent, agent_id, dep);
 
-      // Only the message is forwarded; the backend uses nothing else (creditLineRequest.go).
-      const res = await client.postOutcome(Endpoints.creditLine, {
-        agent_id,
-        consent: message,
-        consent_sig: signature,
-      });
-      const body = res.ok
-        ? toLineOffer(asRaw(res.data), agent_id, message, dep)
-        : toLineRejection(res.reason, res.data, agent_id, message, dep);
-      return creditResult(body, await agentReminders(client, agent_id));
+      return withReminders(
+        async () => {
+          // Only the message is forwarded; the backend uses nothing else (creditLineRequest.go).
+          const res = await client.postOutcome(Endpoints.creditLine, {
+            agent_id,
+            consent: message,
+            consent_sig: signature,
+          });
+          return res.ok
+            ? toLineOffer(asRaw(res.data), agent_id, message, dep)
+            : toLineRejection(res.reason, res.data, agent_id, message, dep);
+        },
+        () => agentReminders(client, agent_id),
+      );
     },
   );
 }

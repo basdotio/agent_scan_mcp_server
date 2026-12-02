@@ -231,6 +231,16 @@ describe("credit_eligibility", () => {
     expect(out.instructions.join("\n")).toContain("没有返回待签的同意书");
   });
 
+  it("a code-1 NEED_BOND (no transactions kept) does not point at bond_transactions (L5)", async () => {
+    const { client } = await connect({
+      [ROUTE.eligibility]: () => eligibilityRejected("NEED_BOND", "deposit_bond", { bond_transactions: bondTransactions() }),
+      [ROUTE.loans]: () => noLoans(),
+    });
+    const out = payload(await call(client));
+    expect(out).not.toHaveProperty("bond_transactions");
+    expect(out.message).not.toContain("bond_transactions");
+  });
+
   it("INVALID_REQUEST from the backend is a rejection, not an error", async () => {
     const { client } = await connect({
       [ROUTE.eligibility]: () => reject("INVALID_REQUEST", { next_step: "fix_request" }),

@@ -6,7 +6,7 @@ import { agentReminders } from "../credit/agentReminders.js";
 import { parseUAmount } from "../credit/amount.js";
 import { requireDeployment } from "../credit/deployment.js";
 import { CreditInputError } from "../credit/errors.js";
-import { creditResult, rejectionPayload } from "../credit/result.js";
+import { rejectionPayload, withReminders } from "../credit/result.js";
 import { TermDays, UAmountInput } from "../credit/schemas.js";
 import { describe } from "../credit/wording.js";
 import { asRaw } from "../mappers/coerce.js";
@@ -50,16 +50,18 @@ export function registerRequestBorrow(server: McpServer, client: BackendClient):
       if (units <= 0n) throw new CreditInputError("借款金额必须大于 0。");
       const request = { agentId: agent_id, amount: units.toString(), termDays: term_days, to };
 
-      const res = await client.getOutcome(Endpoints.creditTxBorrow, {
-        agent_id,
-        amount: request.amount,
-        term_days,
-        to,
-      });
-      const body = res.ok
-        ? toBorrowQuote(asRaw(res.data), request, dep)
-        : rejectionPayload(res.reason, res.data);
-      return creditResult(body, await agentReminders(client, agent_id));
+      return withReminders(
+        async () => {
+          const res = await client.getOutcome(Endpoints.creditTxBorrow, {
+            agent_id,
+            amount: request.amount,
+            term_days,
+            to,
+          });
+          return res.ok ? toBorrowQuote(asRaw(res.data), request, dep) : rejectionPayload(res.reason, res.data);
+        },
+        () => agentReminders(client, agent_id),
+      );
     },
   );
 }

@@ -6,15 +6,45 @@ import { optTimestamp } from "./format.js";
 import { reasonMessage } from "./reasons.js";
 import { reminderBlock } from "./reminders.js";
 
+const text = (t: string) => ({ type: "text" as const, text: t });
+
 /**
  * JSON payload first; reminders (spec §9.4) as a trailing text block so they
  * are literally the last thing in the result.
  */
 export function creditResult(body: object, reminders: readonly string[]): CallToolResult {
-  const json = { type: "text" as const, text: JSON.stringify(body, null, 2) };
-  return reminders.length === 0
-    ? { content: [json] }
-    : { content: [json, { type: "text" as const, text: reminderBlock(reminders) }] };
+  const json = text(JSON.stringify(body, null, 2));
+  return reminders.length === 0 ? { content: [json] } : { content: [json, text(reminderBlock(reminders))] };
+}
+
+/**
+ * A thrown refusal as the error result the MCP SDK would build (same message),
+ * plus the reminders block, since spec §9.4 asks for reminders on every result
+ * about an agent with active borrowings, errors included.
+ */
+export function refusalResult(err: unknown, reminders: readonly string[]): CallToolResult {
+  const message = text(err instanceof Error ? err.message : String(err));
+  return {
+    isError: true,
+    content: reminders.length === 0 ? [message] : [message, text(reminderBlock(reminders))],
+  };
+}
+
+/**
+ * Run the part of a tool that talks to the backend; success, business
+ * rejection or refusal alike end with `reminders()` (fetched after `body`).
+ */
+export async function withReminders(
+  body: () => object | Promise<object>,
+  reminders: () => Promise<readonly string[]>,
+): Promise<CallToolResult> {
+  let payload: object;
+  try {
+    payload = await body();
+  } catch (err) {
+    return refusalResult(err, await reminders());
+  }
+  return creditResult(payload, await reminders());
 }
 
 export interface Rejection {

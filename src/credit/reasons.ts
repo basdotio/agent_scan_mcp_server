@@ -11,7 +11,10 @@ import { formatUtc } from "./format.js";
 export interface ReasonExtras {
   /** `retry_at` (EPOCH_FULL, TRUST_FULL): start of the next period. */
   retryAt?: number;
-  /** INVITE_PENDING came with the pending invite's transaction. */
+  /**
+   * The transactions the reason refers to are attached to this result:
+   * INVITE_PENDING's `transaction`, NEED_BOND's `bond_transactions`.
+   */
   hasTransaction?: boolean;
 }
 
@@ -47,7 +50,11 @@ const MESSAGES: Record<string, (x: ReasonExtras) => string> = {
       : "已有一份尚未过期的开额度邀请，但这次无法附上可发出的交易（可能已被使用，或属于别的 owner）。" +
         "请用 credit_record 查看是否已开通额度，或等邀请过期后再申请。",
   RATE_LIMITED: () => "申请太频繁，请稍后再试。",
-  NEED_BOND: () => `该 agent 需要先缴押金才能开额度：${SEND_BOND}`,
+  NEED_BOND: (x) =>
+    x.hasTransaction
+      ? `该 agent 需要先缴押金才能开额度：${SEND_BOND}`
+      : "该 agent 需要先缴押金才能开额度，但这次没有附上可发出的缴押金交易。请重新调用 credit_eligibility 获取" +
+        "缴押金的两笔交易（先授权，再缴押金），上链后再签同意书并调用 request_line。",
   AGENT_ID_USED: () => "这个 Agent ID 已经用过免押金的首条额度。请重新调用 credit_eligibility 查看可用的档位。",
   INVITES_PAUSED: () => "额度邀请暂时停发，请稍后再试。",
   // request / service

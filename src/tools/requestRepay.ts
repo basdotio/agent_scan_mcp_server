@@ -6,7 +6,7 @@ import { requireDeployment } from "../credit/deployment.js";
 import { nowSeconds } from "../credit/format.js";
 import { repayReleases } from "../credit/lineState.js";
 import { fetchActiveLoans } from "../credit/loans.js";
-import { creditResult, rejectionPayload } from "../credit/result.js";
+import { creditResult, rejectionPayload, withReminders } from "../credit/result.js";
 import { LoanId } from "../credit/schemas.js";
 import { describe } from "../credit/wording.js";
 import { asRaw } from "../mappers/coerce.js";
@@ -40,6 +40,7 @@ export function registerRequestRepay(server: McpServer, client: BackendClient): 
     async ({ loan_id }) => {
       const dep = requireDeployment(client.credit.deployment);
       const res = await client.getOutcome(Endpoints.creditTxRepay, { loan_id });
+      // A rejection (or a quote without agent_id) names no agent, so there is no list to remind from.
       if (!res.ok) return creditResult(rejectionPayload(res.reason, res.data), []);
 
       const data = asRaw(res.data);
@@ -47,8 +48,10 @@ export function registerRequestRepay(server: McpServer, client: BackendClient): 
       // The active list is both the reminder source and the independent bound on the amount due;
       // check says whether this repay ends a frozen line / settles a marked agent (gas floor).
       const [loans, releases] = await Promise.all([fetchActiveLoans(client, agentId), repayReleases(client, agentId)]);
-      const quote = toRepayQuote(data, loan_id, nowSeconds(), dep, loans, releases);
-      return creditResult(quote, remindersFromLoans(loans));
+      return withReminders(
+        () => toRepayQuote(data, loan_id, nowSeconds(), dep, loans, releases),
+        async () => remindersFromLoans(loans),
+      );
     },
   );
 }
