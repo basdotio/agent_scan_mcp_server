@@ -23,6 +23,14 @@ services:
       AGENT_SCAN_RATE_LIMIT: ${AGENT_SCAN_RATE_LIMIT:-60}
       AGENT_SCAN_TIMEOUT: ${AGENT_SCAN_TIMEOUT:-10000}
       AGENT_SCAN_SESSION_TTL_MS: ${AGENT_SCAN_SESSION_TTL_MS:-1800000}
+      # BAS Credit deployment: all six or none (none = credit tools refuse); see .env.example
+      AGENT_SCAN_CREDIT_CHAIN_ID: ${AGENT_SCAN_CREDIT_CHAIN_ID:-}
+      AGENT_SCAN_CREDIT_POOL: ${AGENT_SCAN_CREDIT_POOL:-}
+      AGENT_SCAN_CREDIT_TREASURY: ${AGENT_SCAN_CREDIT_TREASURY:-}
+      AGENT_SCAN_CREDIT_BOND: ${AGENT_SCAN_CREDIT_BOND:-}
+      AGENT_SCAN_CREDIT_ASSET: ${AGENT_SCAN_CREDIT_ASSET:-}
+      AGENT_SCAN_CREDIT_ROOT_ID: ${AGENT_SCAN_CREDIT_ROOT_ID:-}
+      AGENT_SCAN_CREDIT_RECORD_LOAN_LOOKUPS: ${AGENT_SCAN_CREDIT_RECORD_LOAN_LOOKUPS:-5}
       PORT: ${PORT:-8787}
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:'+(process.env.PORT||8787)+'/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
