@@ -165,6 +165,25 @@ describe("request_borrow", () => {
     }
   });
 
+  it("refuses backend amounts sent as JSON numbers (L5)", async () => {
+    const small = { principal: "5000", fee: 1000, due: "6000" };
+    const { client } = await connect({
+      [ROUTE.borrow]: () => borrowQuote(small, { amount: "5000", maxFee: "1000" }),
+      [ROUTE.loans]: () => noLoans(),
+    });
+    expect(isError(await borrow(client, args({ amount: "0.000000000000005" })))).toBe(true);
+    const { client: c2 } = await connect({
+      [ROUTE.borrow]: () => borrowQuote({ ...small, fee: "1000", due: 6000 }, { amount: "5000", maxFee: "1000" }),
+      [ROUTE.loans]: () => noLoans(),
+    });
+    expect(isError(await borrow(c2, args({ amount: "0.000000000000005" })))).toBe(true);
+    const { client: c3 } = await connect({
+      [ROUTE.borrow]: () => borrowQuote({ ...small, fee: "1000" }, { amount: "5000", maxFee: "1000" }),
+      [ROUTE.loans]: () => noLoans(),
+    });
+    expect(isError(await borrow(c3, args({ amount: "0.000000000000005" })))).toBe(false);
+  });
+
   it("refuses a borrow gas limit below 900,000 (HookStarved below ~875,244) (L5)", async () => {
     for (const [gas, refused] of [[899_999, true], [875_244, true], [900_000, false]] as const) {
       const { client } = await connect({
@@ -187,6 +206,9 @@ describe("request_borrow", () => {
       args({ term_days: 0 }),
     ];
     for (const a of bad) await expect(borrow(client, a)).rejects.toThrow();
+    // amounts are decimal strings only (L5): a JSON number may already have lost precision
+    await expect(borrow(client, args({ amount: 5 }))).rejects.toThrow();
+    await expect(borrow(client, args({ amount: 0.1 }))).rejects.toThrow();
     const zero = await borrow(client, args({ amount: "0" }));
     expect(isError(zero)).toBe(true);
     expect(calls).toHaveLength(0);

@@ -1,6 +1,6 @@
 /** Unit tests for the small credit helpers (amounts, pending tx, calldata, reminders, reasons, client outcome). */
 import { describe, it, expect, afterEach, vi } from "vitest";
-import { parseUAmount, formatU, sumUnits } from "../../src/credit/amount.js";
+import { parseUAmount, formatU, optDecimal, sumUnits, toUnitString } from "../../src/credit/amount.js";
 import { toPendingTx, toPendingTxList } from "../../src/credit/pendingTx.js";
 import {
   SELECTORS,
@@ -22,7 +22,7 @@ describe("amount", () => {
   it("parses U into smallest units and formats back", () => {
     expect(parseUAmount("5")).toBe(5_000_000_000_000_000_000n);
     expect(parseUAmount("0.5")).toBe(500_000_000_000_000_000n);
-    expect(parseUAmount(25)).toBe(25_000_000_000_000_000_000n);
+    expect(parseUAmount("25")).toBe(25_000_000_000_000_000_000n);
     expect(formatU("23333333333333333")).toBe("0.023333333333333333");
     expect(formatU("5000000000000000000")).toBe("5");
     expect(formatU("5500000000000000000")).toBe("5.5");
@@ -33,6 +33,16 @@ describe("amount", () => {
     expect(() => parseUAmount("-1")).toThrow();
     expect(() => parseUAmount("0.0000000000000000001")).toThrow();
     expect(formatU("not-a-number")).toBeUndefined();
+  });
+
+  it("amounts are decimal strings only: JSON numbers are not amounts (precision) (L5)", () => {
+    expect(toUnitString(5)).toBeUndefined();
+    expect(toUnitString(5_000_000_000_000)).toBeUndefined();
+    expect(formatU(1000)).toBeUndefined();
+    expect(sumUnits("1", 2)).toBeUndefined();
+    expect(optDecimal(5)).toBeUndefined();
+    expect(optDecimal("5.5")).toBe("5.5");
+    expect(toUnitString("5")).toBe("5");
   });
 
   it("sums smallest units only when every part is an amount", () => {

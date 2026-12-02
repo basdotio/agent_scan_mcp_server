@@ -14,7 +14,9 @@ import { toBorrowQuote } from "../mappers/creditBorrow.js";
 
 const inputShape = {
   agent_id: AgentId,
-  amount: UAmountInput.describe("Amount to borrow in U (e.g. 5). Sent to the backend in smallest units."),
+  amount: UAmountInput.describe(
+    'Amount to borrow in U, as a decimal string (e.g. "5"); JSON numbers are refused. Sent to the backend in smallest units.',
+  ),
   term_days: TermDays.describe(
     "Term in whole days. The quote returns the recommended minimum term and the time after which repaying counts toward a higher line.",
   ),

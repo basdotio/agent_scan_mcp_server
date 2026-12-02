@@ -132,6 +132,15 @@ describe("request_repay", () => {
       expect(isError(await repay(client))).toBe(true);
     });
 
+    it("refuses a due sent as a JSON number (L5)", async () => {
+      const item = loanItem({ principal: "900", fee: "100" });
+      const route = (due: unknown) => () => repayQuote({ due }, { approveAmount: "1000", maxDue: "1000" });
+      for (const [due, refused] of [[1000, true], ["1000", false]] as const) {
+        const { client } = await connect({ [ROUTE.repay]: route(due), [ROUTE.loans]: () => loansPage([item]) });
+        expect(isError(await repay(client)), String(typeof due)).toBe(refused);
+      }
+    });
+
     it("an empty active list is not a confirmation either", async () => {
       const { client } = await connect({ [ROUTE.repay]: () => repayQuote(), [ROUTE.loans]: () => noLoans() });
       expect(isError(await repay(client))).toBe(true);
