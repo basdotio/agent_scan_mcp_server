@@ -31,7 +31,7 @@ export const TEST_DEPLOYMENT: CreditDeployment = {
   rootId: ROOT_ID,
 };
 
-export const TEST_CREDIT: CreditSettings = { deployment: TEST_DEPLOYMENT };
+export const TEST_CREDIT: CreditSettings = { deployment: TEST_DEPLOYMENT, recordLoanLookups: 5 };
 
 export interface RecordedCall {
   method: string;

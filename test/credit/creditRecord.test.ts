@@ -171,6 +171,65 @@ describe("credit_record", () => {
     expect(allText(res)).not.toContain("internal detail"); // backend msg never echoed
   });
 
+  it("refuses a record for another agent than the one asked for (L5)", async () => {
+    for (const data of [recordData({ agent_id: "999" }), noRecordData("999"), { ...noRecordData(), agent_id: undefined }]) {
+      const { client, calls } = await connect({ [ROUTE.check]: () => ok(data), [ROUTE.loans]: () => loansPage([loanItem()]) });
+      const res = await client.callTool({ name: "credit_record", arguments: { agent_id: AGENT } });
+      expect(isError(res)).toBe(true);
+      expect(allText(res)).toContain("不一致");
+      expect(calls.map((c) => c.path)).toEqual([PATH.check]);
+    }
+  });
+
+  describe("caps the loans lookups per call (L5)", () => {
+    const eight = () =>
+      ok({ query: ADDR.owner, agents: Array.from({ length: 8 }, (_, i) => recordData({ agent_id: String(i + 1) })) });
+
+    it("fetches the active list for at most 5 agents by default and says so for the rest", async () => {
+      const { client, calls } = await connect({
+        [ROUTE.check]: eight,
+        [ROUTE.loans]: (req) => loansPage([loanItem({ loan_id: String(100 + Number(req.query.agent_id)) })]),
+      });
+      const res = await client.callTool({ name: "credit_record", arguments: { address: ADDR.owner } });
+      expect(isError(res)).toBe(false);
+      expect(calls.filter((c) => c.path === PATH.loans).map((c) => c.query.agent_id)).toEqual(["1", "2", "3", "4", "5"]);
+      const out = payload(res);
+      expect(out.records).toHaveLength(8);
+      expect(out.records[4].active_loans_detail).toBeDefined();
+      expect(out.records[5]).not.toHaveProperty("active_loans_detail");
+      expect(out.loans_detail_note).toContain("另有 3 个 agent");
+      const tail = lastBlock(res);
+      expect(tail).toContain("agent_id 5：loan_id 105");
+      expect(tail).toContain("agent_id 6：有 1 笔在借"); // aggregate for the ones not fetched
+      expect(tail).toContain("另有 3 个 agent");
+      expect(tail).not.toContain("暂时取不到"); // not a lookup failure
+    });
+
+    it("the cap is configurable", async () => {
+      const { client, calls } = await connect(
+        { [ROUTE.check]: eight, [ROUTE.loans]: () => loansPage([loanItem()]) },
+        { recordLoanLookups: 2 },
+      );
+      const out = payload(await client.callTool({ name: "credit_record", arguments: { address: ADDR.owner } }));
+      expect(calls.filter((c) => c.path === PATH.loans)).toHaveLength(2);
+      expect(out.loans_detail_note).toContain("另有 6 个 agent");
+    });
+
+    it("agents without active borrowings do not use up the cap", async () => {
+      const agents = [
+        ...Array.from({ length: 6 }, (_, i) => noRecordData(String(i + 1))),
+        ...Array.from({ length: 5 }, (_, i) => recordData({ agent_id: String(i + 11) })),
+      ];
+      const { client, calls } = await connect({
+        [ROUTE.check]: () => ok({ query: ADDR.owner, agents }),
+        [ROUTE.loans]: () => loansPage([loanItem()]),
+      });
+      const out = payload(await client.callTool({ name: "credit_record", arguments: { address: ADDR.owner } }));
+      expect(calls.filter((c) => c.path === PATH.loans)).toHaveLength(5);
+      expect(out).not.toHaveProperty("loans_detail_note");
+    });
+  });
+
   it("requires exactly one of agent_id / address / name", async () => {
     const { client, calls } = await connect({ [ROUTE.check]: () => checkNoRecord() });
     const none = await client.callTool({ name: "credit_record", arguments: {} });

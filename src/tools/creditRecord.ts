@@ -6,7 +6,7 @@ import { DotAiName } from "../credit/schemas.js";
 import { requireDeployment } from "../credit/deployment.js";
 import { CreditInputError } from "../credit/errors.js";
 import { nowSeconds } from "../credit/format.js";
-import { LOAN_DETAIL_UNKNOWN, type RecordLoans, recordLoans } from "../credit/loans.js";
+import { LOAN_DETAIL_UNKNOWN, type RecordLoans, aggregateFromRecord, recordLoans } from "../credit/loans.js";
 import { buildReminders } from "../credit/reminders.js";
 import { creditResult, rejectionPayload } from "../credit/result.js";
 import { describe } from "../credit/wording.js";
@@ -41,16 +41,45 @@ function pickSelector(args: Selector): Query {
   return Object.fromEntries(given);
 }
 
+/** One record's active borrowings: the per-loan list when within the lookup cap, else check's aggregate. */
+interface RecordLoanState extends RecordLoans {
+  /** Not looked up because the per-call cap was reached. */
+  capped: boolean;
+}
+
+/**
+ * Fetch the active list only for the first `cap` records that check says have
+ * active borrowings (address / name lookups return up to 20 agents; without a
+ * cap one call would fan out to 21 backend requests).
+ */
+async function loansFor(client: BackendClient, records: Raw[], cap: number): Promise<RecordLoanState[]> {
+  const active = records.flatMap((r, i) =>
+    aggregateFromRecord(r).count > 0 && optUintId(r.agent_id) !== undefined ? [i] : [],
+  );
+  const lookedUp = new Set(active.slice(0, cap));
+  return Promise.all(
+    records.map(async (r, i) =>
+      lookedUp.has(i)
+        ? { ...(await recordLoans(client, r, optUintId(r.agent_id))), capped: false }
+        : { status: aggregateFromRecord(r), capped: active.includes(i) },
+    ),
+  );
+}
+
+const cappedNote = (skipped: number, cap: number): string =>
+  `本次最多逐笔查询 ${cap} 个 agent 的在借，另有 ${skipped} 个 agent 有在借，只列出汇总（没有 loan_id 和宽限期截止时间）。` +
+  "请用 credit_record 按 agent_id 单独查询它们。";
+
 /** Reminders per agent; prefixed with the agent id when several agents are shown. */
-function recordReminders(records: Raw[], loans: RecordLoans[]): string[] {
+function recordReminders(records: Raw[], loans: RecordLoanState[], note: string | undefined): string[] {
   const now = nowSeconds();
   const lines = records.flatMap((r, i) => {
     const own = buildReminders(loans[i].status, now);
     const id = optUintId(r.agent_id);
     return records.length > 1 && id ? own.map((l) => `agent_id ${id}：${l}`) : own;
   });
-  const undetailed = loans.some((l) => l.status.count > 0 && !l.loans);
-  return undetailed ? [...lines, LOAN_DETAIL_UNKNOWN] : lines;
+  const failed = loans.some((l) => l.status.count > 0 && !l.loans && !l.capped);
+  return [...lines, ...(failed ? [LOAN_DETAIL_UNKNOWN] : []), ...(note ? [note] : [])];
 }
 
 export function registerCreditRecord(server: McpServer, client: BackendClient): void {
@@ -67,15 +96,19 @@ export function registerCreditRecord(server: McpServer, client: BackendClient): 
       const res = await client.getOutcome(Endpoints.creditCheck, selector);
       if (!res.ok) return creditResult(rejectionPayload(res.reason, res.data), []);
 
-      const { records, query, malformed } = recordsFrom(res.data, selector.agent_id !== undefined);
-      const loans = await Promise.all(records.map((r) => recordLoans(client, r, optUintId(r.agent_id))));
+      const { records, query, malformed } = recordsFrom(res.data, args.agent_id);
+      const cap = client.credit.recordLoanLookups;
+      const loans = await loansFor(client, records, cap);
+      const skipped = loans.filter((l) => l.capped).length;
+      const loansNote = skipped > 0 ? cappedNote(skipped, cap) : undefined;
       const body = {
         ok: true,
         ...(query !== undefined ? { query } : {}),
         records: records.map((r, i) => toCreditRecord(r, loans[i].loans?.loans)),
         ...(malformed ? { note: MALFORMED_NOTE } : {}),
+        ...(loansNote ? { loans_detail_note: loansNote } : {}),
       };
-      return creditResult(body, recordReminders(records, loans));
+      return creditResult(body, recordReminders(records, loans, loansNote));
     },
   );
 }

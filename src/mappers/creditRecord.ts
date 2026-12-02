@@ -14,6 +14,7 @@
  */
 import { formatU, optDecimal, toUnitString } from "../credit/amount.js";
 import { optUintId } from "../credit/assessment.js";
+import { requireSame } from "../credit/crossCheck.js";
 import { optTimestamp } from "../credit/format.js";
 import type { OpenLoan } from "../credit/reminders.js";
 import { basisLabel } from "../credit/wording.js";
@@ -168,10 +169,15 @@ export interface CheckRecords {
   malformed?: true;
 }
 
-/** `check` answers one record for agent_id, `{ query, agents }` for address / name. */
-export function recordsFrom(data: unknown, byAgentId: boolean): CheckRecords {
-  if (byAgentId) {
-    return isRaw(data) && optUintId(data.agent_id) !== undefined ? { records: [data] } : { records: [], malformed: true };
+/**
+ * `check` answers one record for agent_id (which must be the agent asked
+ * for), `{ query, agents }` for address / name.
+ */
+export function recordsFrom(data: unknown, requestedAgentId: string | undefined): CheckRecords {
+  if (requestedAgentId !== undefined) {
+    if (!isRaw(data)) return { records: [], malformed: true };
+    requireSame("check agent_id", optUintId(data.agent_id), requestedAgentId);
+    return { records: [data] };
   }
   if (!isRaw(data) || !Array.isArray(data.agents)) return { records: [], malformed: true };
   const query = optStr(data.query);

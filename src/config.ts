@@ -41,14 +41,23 @@ export interface CreditDeployment {
 export interface CreditSettings {
   /** null = not configured: all five credit tools refuse (fail closed). */
   deployment: CreditDeployment | null;
+  /**
+   * credit_record: at most this many agents per call get their active loans
+   * list fetched (address / name lookups return up to 20 agents).
+   */
+  recordLoanLookups: number;
 }
 
-function readInt(name: string, fallback: number, min = 1): number {
+/** `check` returns at most 20 agents for an address / name lookup. */
+const MAX_RECORD_LOAN_LOOKUPS = 20;
+
+function readInt(name: string, fallback: number, min = 1, max = Number.MAX_SAFE_INTEGER): number {
   const raw = process.env[name];
   if (raw === undefined || raw.trim() === "") return fallback;
   const n = Number.parseInt(raw, 10);
-  if (Number.isNaN(n) || n < min) {
-    throw new Error(`invalid ${name}: expected integer >= ${min}, got "${raw}"`);
+  if (Number.isNaN(n) || n < min || n > max) {
+    const range = max === Number.MAX_SAFE_INTEGER ? `>= ${min}` : `in ${min}..${max}`;
+    throw new Error(`invalid ${name}: expected integer ${range}, got "${raw}"`);
   }
   return n;
 }
@@ -134,6 +143,9 @@ export function loadConfig(): Config {
     allowedOrigins: readList("AGENT_SCAN_ALLOWED_ORIGINS"),
     trustProxyHops: readInt("AGENT_SCAN_TRUST_PROXY", 0, 0),
     sessionTtlMs: readInt("AGENT_SCAN_SESSION_TTL_MS", 30 * 60_000),
-    credit: { deployment: loadCreditDeployment() },
+    credit: {
+      deployment: loadCreditDeployment(),
+      recordLoanLookups: readInt("AGENT_SCAN_CREDIT_RECORD_LOAN_LOOKUPS", 5, 0, MAX_RECORD_LOAN_LOOKUPS),
+    },
   };
 }
