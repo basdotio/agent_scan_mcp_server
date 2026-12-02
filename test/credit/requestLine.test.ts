@@ -106,6 +106,26 @@ describe("request_line", () => {
     expect(isError(await requestLine(client, signed))).toBe(true);
   });
 
+  it("refuses an invite whose amount_usd disagrees with the amount in the calldata (L5)", async () => {
+    const signed = consentMessage();
+    const expiry = nowSec() + 900;
+    for (const invite of [
+      { basis: "agent_id", amount: U5, amount_usd: "25", bonded: false, expiry },
+      { basis: "agent_id", amount_usd: "25", bonded: false, expiry }, // no amount: compared with the calldata
+    ]) {
+      const { client } = await connect({
+        [ROUTE.line]: () => lineReady(signed, expiry, { invite }),
+        [ROUTE.loans]: () => noLoans(),
+      });
+      expect(isError(await requestLine(client, signed))).toBe(true);
+    }
+    const { client } = await connect({
+      [ROUTE.line]: () => lineReady(signed, expiry, { invite: { basis: "agent_id", amount_usd: "5", bonded: false, expiry } }),
+      [ROUTE.loans]: () => noLoans(),
+    });
+    expect(payload(await requestLine(client, signed)).invite).toMatchObject({ amount: U5, amount_usd: "5" });
+  });
+
   it("surfaces BAD_SIGNATURE as a friendly message", async () => {
     const { client } = await connect({
       [ROUTE.line]: () => lineRejected("BAD_SIGNATURE", "sign_consent"),

@@ -10,19 +10,21 @@
  *
  * Explicit whitelist, so nothing the spec keeps off public surfaces leaks
  * (§10.2): `score_onchain` is dropped (it is only one raise condition, never a
- * headline number). No record → identity fields only.
+ * headline number). No record → identity fields only. `basis` is one of the
+ * four documented values or dropped; `name` and `query` are cleaned
+ * (text.ts); an `amount_usd` that disagrees with its `amount` is refused.
  */
 import { formatU, optDecimal, toUnitString } from "../credit/amount.js";
-import { optUintId } from "../credit/assessment.js";
-import { requireSame } from "../credit/crossCheck.js";
+import { optBasis, optUintId } from "../credit/assessment.js";
+import { requireSame, requireUsdOf } from "../credit/crossCheck.js";
 import { optTimestamp } from "../credit/format.js";
 import type { OpenLoan } from "../credit/reminders.js";
+import { cleanName } from "../credit/text.js";
 import { basisLabel } from "../credit/wording.js";
 import { type Raw, isRaw, num, optStr } from "./coerce.js";
 import { openLoanView } from "./creditLoans.js";
 
 const HEX = /^0x[0-9a-fA-F]{1,64}$/;
-const MAX_NAME = 200;
 const MAX_RECORDS = 20;
 
 const optHex = (v: unknown): string | undefined => {
@@ -48,16 +50,25 @@ function compact<T extends Record<string, unknown>>(o: T): Partial<T> {
   return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as Partial<T>;
 }
 
+/** `amount_usd` that describes `amount` exactly (refused otherwise); dropped without an amount. */
+function checkedUsd(field: string, amount: string | undefined, rawUsd: unknown): string | undefined {
+  const usd = optDecimal(rawUsd);
+  if (usd === undefined || amount === undefined) return undefined;
+  requireUsdOf(field, usd, amount);
+  return usd;
+}
+
 /** `null` = no line open (meaningful), undefined = field missing. */
 function toLine(raw: unknown) {
   if (raw === null) return null;
   if (!isRaw(raw)) return undefined;
-  const basis = optStr(raw.basis);
+  const basis = optBasis(raw.basis);
   const backer = optStr(raw.backer);
+  const amount = toUnitString(raw.amount);
   return compact({
-    amount: toUnitString(raw.amount),
-    amount_u: formatU(raw.amount),
-    amount_usd: optDecimal(raw.amount_usd),
+    amount,
+    amount_u: formatU(amount),
+    amount_usd: checkedUsd("line.amount_usd", amount, raw.amount_usd),
     available_usd: optDecimal(raw.available_usd),
     backer: backer !== undefined && /^(treasury|\d{1,78})$/.test(backer) ? backer : undefined,
     bonded: optBool(raw.bonded),
@@ -99,11 +110,12 @@ function toRaiseProgress(raw: unknown) {
 /** The single "not repaid on time" fact: `default{at, amount, amount_usd, tx}`, shown permanently. */
 function toDefaultFact(raw: unknown) {
   if (!isRaw(raw)) return undefined;
+  const amount = toUnitString(raw.amount);
   return compact({
     at: optTimestamp(raw.at),
-    amount: toUnitString(raw.amount),
-    amount_u: formatU(raw.amount),
-    amount_usd: optDecimal(raw.amount_usd),
+    amount,
+    amount_u: formatU(amount),
+    amount_usd: checkedUsd("default.amount_usd", amount, raw.amount_usd),
     tx: optHex(raw.tx),
   });
 }
@@ -132,11 +144,10 @@ function statusNotes(raw: Raw): string[] {
 }
 
 function identity(raw: Raw) {
-  const name = optStr(raw.name);
   return compact({
     agent_id: optUintId(raw.agent_id) ?? "",
     agent_uid: optUid(raw.agent_uid),
-    name: name === undefined ? null : name.slice(0, MAX_NAME),
+    name: cleanName(raw.name) ?? null,
   });
 }
 
@@ -180,9 +191,9 @@ export function recordsFrom(data: unknown, requestedAgentId: string | undefined)
     return { records: [data] };
   }
   if (!isRaw(data) || !Array.isArray(data.agents)) return { records: [], malformed: true };
-  const query = optStr(data.query);
+  const query = cleanName(data.query);
   return {
     records: data.agents.filter(isRaw).slice(0, MAX_RECORDS),
-    ...(query !== undefined && query.length <= MAX_NAME ? { query } : {}),
+    ...(query !== undefined ? { query } : {}),
   };
 }

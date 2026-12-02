@@ -37,6 +37,16 @@ export function optDecimal(v: unknown): string | undefined {
   return typeof s === "string" && /^\d{1,30}(\.\d{1,30})?$/.test(s) ? s : undefined;
 }
 
+/**
+ * A `_usd` decimal as $U smallest units (1 U = 1 USD), so it can be compared
+ * with the amount it describes. Undefined when it has more precision than $U.
+ */
+export function usdToUnits(usd: string): bigint | undefined {
+  const [whole, frac = ""] = usd.split(".");
+  const digits = frac.replace(/0+$/, "");
+  return digits.length > U_DECIMALS ? undefined : BigInt(whole) * SCALE + BigInt(digits.padEnd(U_DECIMALS, "0"));
+}
+
 /** Smallest units as a canonical decimal string, or undefined. */
 export function toUnitString(v: unknown): string | undefined {
   return toBigInt(v)?.toString();

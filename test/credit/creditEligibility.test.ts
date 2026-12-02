@@ -141,6 +141,24 @@ describe("credit_eligibility", () => {
     });
   });
 
+  it("refuses a tier whose amount_usd disagrees with its amount (L5)", async () => {
+    for (const make of [eligibilityReady, eligibilityNeedBond]) {
+      const { client } = await connect({
+        [ROUTE.eligibility]: () => make({ tier: { basis: "bond", amount: U5, amount_usd: "25", bonded: true } }),
+        [ROUTE.loans]: () => noLoans(),
+      });
+      expect(isError(await call(client))).toBe(true);
+    }
+  });
+
+  it("drops an amount_usd it cannot check (tier without amount)", async () => {
+    const { client } = await connect({
+      [ROUTE.eligibility]: () => eligibilityReady({ tier: { basis: "agent_id", amount_usd: "5", bonded: false } }),
+      [ROUTE.loans]: () => noLoans(),
+    });
+    expect(payload(await call(client)).tier).toEqual({ basis: "agent_id", basis_label: "Agent ID（免押金）", bonded: false });
+  });
+
   it("rejected (code 1): friendly message, next step and per-check status, no tier or consent", async () => {
     const { client } = await connect({
       [ROUTE.eligibility]: () => eligibilityRejected("OWNER_HAS_LINE", "one_line_per_owner"),

@@ -3,7 +3,8 @@
  * for anything that ends in a transaction the owner will send. On any
  * mismatch nothing is returned (fail closed); details go to the server log.
  */
-import { CreditUpstreamError } from "./errors.js";
+import { usdToUnits } from "./amount.js";
+import { CreditUpstreamError, UPSTREAM_DATA_REFUSED } from "./errors.js";
 
 export const QUOTE_MISMATCH =
   "后端返回的报价或交易与请求不一致，为安全起见没有返回交易。请重新调用；如果持续出现请联系我们。";
@@ -26,6 +27,13 @@ export function requirePresent<T>(field: string, value: T | undefined): T {
 /** `requireSame` for addresses, case-insensitive (checksum vs lower case). */
 export function requireSameAddress(field: string, got: string | undefined, want: string): void {
   requireSame(field, got?.toLowerCase(), want.toLowerCase());
+}
+
+/** A `_usd` amount (from optDecimal) must describe exactly `units` smallest units of $U. */
+export function requireUsdOf(field: string, usd: string, units: string): void {
+  if (usdToUnits(usd) !== BigInt(units)) {
+    throw new CreditUpstreamError(UPSTREAM_DATA_REFUSED, `${field}: ${usd} does not match ${units} units`);
+  }
 }
 
 /** Refuse a transaction whose calldata is not the call we expect. */

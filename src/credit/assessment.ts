@@ -8,6 +8,7 @@
  * skipped per check and the next step, never raw data (spec §10.2, BT-11).
  */
 import { formatU, optDecimal, toUnitString } from "./amount.js";
+import { requireUsdOf } from "./crossCheck.js";
 import { optTimestamp } from "./format.js";
 import { basisLabel, KNOWN_BASES } from "./wording.js";
 import { type Raw, isRaw, optStr } from "../mappers/coerce.js";
@@ -70,13 +71,25 @@ export interface InviteOut extends TierOut {
   expiry?: number;
 }
 
-/** `tier` / `invite` → whitelisted fields; undefined for null or a non-object. */
-export function toTier(raw: unknown): TierOut | undefined {
+/** `basis` from the backend, only if it is one of the four documented values. */
+export function optBasis(v: unknown): string | undefined {
+  const s = optStr(v);
+  return s !== undefined && KNOWN_BASES.includes(s) ? s : undefined;
+}
+
+/**
+ * `tier` / `invite` → whitelisted fields; undefined for null or a non-object.
+ * `amount_usd` must describe `reference` (the amount the transaction actually
+ * uses) or, without one, the tier's own `amount`; it is refused when it
+ * disagrees and dropped when there is nothing to check it against.
+ */
+export function toTier(raw: unknown, reference?: string): TierOut | undefined {
   if (!isRaw(raw)) return undefined;
-  const basisRaw = optStr(raw.basis);
-  const basis = basisRaw && KNOWN_BASES.includes(basisRaw) ? basisRaw : undefined;
+  const basis = optBasis(raw.basis);
   const amount = toUnitString(raw.amount);
-  const amountUsd = optDecimal(raw.amount_usd);
+  const checkedAgainst = reference ?? amount;
+  const amountUsd = checkedAgainst === undefined ? undefined : optDecimal(raw.amount_usd);
+  if (amountUsd !== undefined && checkedAgainst !== undefined) requireUsdOf("tier.amount_usd", amountUsd, checkedAgainst);
   return {
     ...(basis ? { basis, basis_label: basisLabel(basis) } : {}),
     ...(amount ? { amount, amount_u: formatU(amount) } : {}),
@@ -85,8 +98,9 @@ export function toTier(raw: unknown): TierOut | undefined {
   };
 }
 
-export function toInvite(raw: unknown): InviteOut | undefined {
-  const tier = toTier(raw);
+/** `reference`: the amount in the firstLine calldata, which `amount_usd` must describe. */
+export function toInvite(raw: unknown, reference?: string): InviteOut | undefined {
+  const tier = toTier(raw, reference);
   if (!tier) return undefined;
   const expiry = optTimestamp((raw as Raw).expiry);
   return expiry === undefined ? tier : { ...tier, expiry };

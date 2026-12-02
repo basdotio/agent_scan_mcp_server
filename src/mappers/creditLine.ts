@@ -50,7 +50,7 @@ function checkFirstLine(tx: PendingTx, agentId: string, consent: ConsentMessageI
 
 /** Invite as the transaction will execute it; backend values must agree where given. */
 function inviteOf(call: FirstLineCall, raw: unknown): InviteOut {
-  const backend = toInvite(raw) ?? {};
+  const backend = toInvite(raw, call.amount) ?? {};
   if (backend.amount !== undefined) requireSame("invite.amount", backend.amount, call.amount);
   if (backend.bonded !== undefined) requireSame("invite.bonded", String(backend.bonded), String(call.bonded));
   if (backend.expiry !== undefined) requireSame("invite.expiry", String(backend.expiry), call.expiry);
