@@ -6,25 +6,25 @@ import { AgentId } from "../schemas.js";
 import { agentReminders } from "../credit/agentReminders.js";
 import { CreditInputError } from "../credit/errors.js";
 import { nowSeconds } from "../credit/format.js";
-import { creditResult, rejectionPayload } from "../credit/result.js";
-import { ConsentMessage, type ConsentMessageInput } from "../credit/schemas.js";
-import { validateSignature } from "../credit/secrets.js";
+import { creditResult } from "../credit/result.js";
+import { ConsentInput, type ConsentMessageInput, consentMessageOf } from "../credit/schemas.js";
+import { MAX_SIGNATURE_BYTES, validateSignature } from "../credit/secrets.js";
 import { describe } from "../credit/wording.js";
-import { isRaw } from "../credit/loanStatus.js";
-import { toLineOffer } from "../mappers/creditTx.js";
+import { asRaw } from "../mappers/coerce.js";
+import { toLineOffer, toLineRejection } from "../mappers/creditLine.js";
 
 const inputShape = {
   agent_id: AgentId,
-  consent: ConsentMessage.describe(
-    "The `message` object of the consent returned by credit_eligibility, unchanged " +
-      "(agentId, sponsorId, owner, maxPremiumBps, nonce, deadline)",
+  consent: ConsentInput.describe(
+    "The consent returned by credit_eligibility, unchanged: either the whole EIP-712 object or just its " +
+      "`message` (agentId, sponsorId, owner, maxPremiumBps, nonce, deadline)",
   ),
   // Permissive here on purpose: format is checked in the handler so that a
   // pasted key or seed phrase gets a clear refusal instead of a schema error.
   consent_sig: z
     .string()
     .min(1)
-    .max(8200)
+    .max(2 + 2 * MAX_SIGNATURE_BYTES + 64)
     .describe("The owner's EIP-712 signature over the consent (0x-prefixed hex). Never a private key."),
 };
 
@@ -39,10 +39,10 @@ const DEADLINE_SAFETY_SEC = 60;
 
 /** Fail fast on what the backend would reject anyway (spec C-9), and refuse any premium. */
 function checkConsent(consent: ConsentMessageInput, agentId: string): void {
-  if (consent.agentId !== agentId) {
+  if (BigInt(consent.agentId).toString() !== agentId) {
     throw new CreditInputError("同意书里的 agentId 与 agent_id 不一致，请用 credit_eligibility 为这个 agent 重新获取同意书。");
   }
-  if (consent.maxPremiumBps !== "0") {
+  if (BigInt(consent.maxPremiumBps) !== 0n) {
     throw new CreditInputError("同意书的 maxPremiumBps 必须为 0。请不要签署要求溢价的同意书，用 credit_eligibility 重新获取。");
   }
   if (BigInt(consent.deadline) <= BigInt(nowSeconds() + DEADLINE_SAFETY_SEC)) {
@@ -66,16 +66,18 @@ export function registerRequestLine(server: McpServer, client: BackendClient): v
     },
     async ({ agent_id, consent, consent_sig }) => {
       const signature = validateSignature(consent_sig);
-      checkConsent(consent, agent_id);
+      const message = consentMessageOf(consent);
+      checkConsent(message, agent_id);
 
+      // Only the message is forwarded; the backend uses nothing else (creditLineRequest.go).
       const res = await client.postOutcome(Endpoints.creditLine, {
         agent_id,
-        consent,
+        consent: message,
         consent_sig: signature,
       });
       const body = res.ok
-        ? toLineOffer(isRaw(res.data) ? res.data : {}, agent_id)
-        : rejectionPayload(res.reason, res.data);
+        ? toLineOffer(asRaw(res.data), agent_id, message)
+        : toLineRejection(res.reason, res.data, agent_id, message);
       return creditResult(body, await agentReminders(client, agent_id));
     },
   );

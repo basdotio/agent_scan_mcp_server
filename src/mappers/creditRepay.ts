@@ -1,0 +1,104 @@
+/**
+ * Map `GET /credit/tx/repay` (creditLineLoans.go `RepayQuote`):
+ *   { loan_id, agent_id, due, due_usd, due_at, defaultable_at, qualifies_after,
+ *     past_due, in_grace, markable, sender, transactions: [approve, repay] }
+ * `qualifies_after` (repaying after it, and by the due time, counts toward the
+ * qualified record) comes from the backend; it is never derived here, since
+ * the holding period differs per network.
+ *
+ * Cross-checks (fail closed): the echoed loan_id equals the request; exactly
+ * two transactions; the first is U.approve(pool, due) with the second's `to`
+ * as spender; the second is pool.repay(loanId, agentId, due) for this loan
+ * and the echoed agent.
+ */
+import { formatU, toUnitString } from "../credit/amount.js";
+import { optUintId } from "../credit/assessment.js";
+import { decodeApprove, decodeRepay } from "../credit/calldata.js";
+import { requireDecoded, requirePresent, requireSame, requireSameAddress } from "../credit/crossCheck.js";
+import { formatUtc, optTimestamp } from "../credit/format.js";
+import { NEVER_QUALIFIES, type QualifyTime, qualifyTime } from "../credit/qualify.js";
+import { toPendingTxList, type PendingTx } from "../credit/pendingTx.js";
+import { BAW_TX_HINT, HOSTED_NOTICE } from "../credit/wording.js";
+import type { Raw } from "./coerce.js";
+
+function checkRepayTxs([approveTx, repayTx]: PendingTx[], loanId: string, agentId: string, due: string): void {
+  const approve = requireDecoded("repay approve", decodeApprove(approveTx.data));
+  const repay = requireDecoded("repay", decodeRepay(repayTx.data));
+  requireSameAddress("approve spender", approve.spender, repayTx.to);
+  requireSame("approve amount", approve.amount, due);
+  requireSame("repay loanId", repay.loanId, loanId);
+  requireSame("repay agentId", repay.agentId, agentId);
+  requireSame("repay maxDue", repay.maxDue, due);
+}
+
+const optBool = (v: unknown): boolean | undefined => (typeof v === "boolean" ? v : undefined);
+
+export function toRepayQuote(data: Raw, loanId: string, now: number) {
+  requireSame("loan_id", optUintId(data.loan_id), loanId);
+  const agentId = requirePresent("agent_id", optUintId(data.agent_id));
+  const due = requirePresent("due", toUnitString(data.due));
+  const transactions = toPendingTxList(data.transactions, 2);
+  checkRepayTxs(transactions, loanId, agentId, due);
+
+  const dueAt = optTimestamp(data.due_at);
+  const defaultableAt = optTimestamp(data.defaultable_at);
+  const qualifiesAfter = qualifyTime(data.qualifies_after, dueAt);
+  const state = {
+    past_due: optBool(data.past_due),
+    in_grace: optBool(data.in_grace),
+    markable: optBool(data.markable),
+  };
+  const dueU = formatU(due) ?? due;
+
+  return {
+    ok: true as const,
+    loan_id: loanId,
+    agent_id: agentId,
+    due,
+    due_u: dueU,
+    ...(dueAt !== undefined ? { due_at: dueAt } : {}),
+    ...(defaultableAt !== undefined ? { defaultable_at: defaultableAt } : {}),
+    ...(qualifiesAfter !== undefined ? { qualifies_after: qualifiesAfter } : {}),
+    ...Object.fromEntries(Object.entries(state).filter(([, v]) => v !== undefined)),
+    transactions,
+    instructions: [
+      `应还 ${dueU} U（本金加全部费用），一次还清，不支持部分还款。`,
+      ...timingLine({ ...state, dueAt, defaultableAt, qualifiesAfter }, now),
+      "依次发出 transactions 里的两笔交易：先授权（approve，让资金池取走应还金额），再还款（repay）。任何地址都可以代还。",
+      `建议 gas：授权 ${transactions[0].gas}，还款 ${transactions[1].gas}。`,
+      BAW_TX_HINT,
+      HOSTED_NOTICE,
+    ],
+  };
+}
+
+interface RepayTiming {
+  past_due?: boolean;
+  in_grace?: boolean;
+  markable?: boolean;
+  dueAt?: number;
+  defaultableAt?: number;
+  qualifiesAfter: QualifyTime;
+}
+
+/** Whether repaying now is late, and whether it counts toward the qualified record. */
+function timingLine(t: RepayTiming, now: number): string[] {
+  if (t.markable) {
+    return ["这笔已过宽限期，现在任何人都可将其标记为未按期归还，标记永久有效。请立即还款。"];
+  }
+  if (t.in_grace || t.past_due) {
+    const until = t.defaultableAt !== undefined ? `宽限期到 ${formatUtc(t.defaultableAt)}，` : "";
+    return [
+      `这笔已逾期，${until}宽限期结束后任何人可将其标记为未按期归还，标记永久有效。请尽快还款；` +
+        "到期后才归还会降额，并永久不能再提额。",
+    ];
+  }
+  if (t.qualifiesAfter === undefined) return [];
+  if (t.qualifiesAfter === null) return [`${NEVER_QUALIFIES}；请在到期前归还。`];
+  return now < t.qualifiesAfter
+    ? [
+        `现在归还算按时，但不计入合格还款（提额条件之一）；${formatUtc(t.qualifiesAfter)} 之后、到期前归还才计入。` +
+          "不需要提额的话现在还也可以。",
+      ]
+    : ["现在归还算按时，并计入合格还款（提额条件之一）。"];
+}

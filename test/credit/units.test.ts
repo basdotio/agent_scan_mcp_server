@@ -1,11 +1,22 @@
-/** Unit tests for the small credit helpers (amounts, pending tx, reminders, client outcome). */
+/** Unit tests for the small credit helpers (amounts, pending tx, calldata, reminders, reasons, client outcome). */
 import { describe, it, expect, afterEach, vi } from "vitest";
-import { parseUAmount, formatU } from "../../src/credit/amount.js";
+import { parseUAmount, formatU, sumUnits } from "../../src/credit/amount.js";
 import { toPendingTx, toPendingTxList } from "../../src/credit/pendingTx.js";
+import {
+  SELECTORS,
+  decodeApprove,
+  decodeBorrow,
+  decodeDeposit,
+  decodeFirstLine,
+  decodeRepay,
+} from "../../src/credit/calldata.js";
+import { qualifyTime } from "../../src/credit/qualify.js";
+import { KNOWN_REASONS, reasonMessage } from "../../src/credit/reasons.js";
 import { buildReminders, type LoanStatus } from "../../src/credit/reminders.js";
 import { optTimestamp } from "../../src/credit/format.js";
 import { BackendClient } from "../../src/backend/client.js";
-import { API_BASE, DAY, FORBIDDEN_WORDS, ADDR } from "./harness.js";
+import { API_BASE, DAY, FORBIDDEN_WORDS } from "./harness.js";
+import { ADDR, SEL, encodeCall, encodeFirstLine } from "./fixtures.js";
 
 describe("amount", () => {
   it("parses U into smallest units and formats back", () => {
@@ -23,30 +34,163 @@ describe("amount", () => {
     expect(() => parseUAmount("0.0000000000000000001")).toThrow();
     expect(formatU("not-a-number")).toBeUndefined();
   });
+
+  it("sums smallest units only when every part is an amount", () => {
+    expect(sumUnits("5000000000000000000", "23333333333333333")).toBe("5023333333333333333");
+    expect(sumUnits("5", undefined)).toBeUndefined();
+  });
 });
 
-describe("pending tx", () => {
-  const good = { to: ADDR.pool, data: "0xabcdef01", value: "0", gas: 1000000 };
+describe("pending tx (creditLineTx.go Transaction)", () => {
+  const good = {
+    chain_id: "56",
+    to: ADDR.pool,
+    data: "0xabcdef01",
+    value: "0",
+    gas: 1000000,
+    description: "Draw on the line (owner or delegate sends)",
+  };
 
-  it("normalizes a valid tx and drops unknown fields", () => {
+  it("keeps chain_id / to / data / value / gas and drops everything else (incl. description)", () => {
     expect(toPendingTx({ ...good, from: ADDR.owner, nonce: 3 })).toEqual({
+      chain_id: "56",
       to: ADDR.pool,
       data: "0xabcdef01",
       value: "0",
-      gas: "1000000",
+      gas: 1000000,
     });
-    expect(toPendingTx({ ...good, value: "0x0", chain_id: 97 })).toMatchObject({ value: "0", chain_id: 97 });
+    expect(toPendingTx({ ...good, chain_id: "97" }).chain_id).toBe("97"); // BSC testnet
   });
 
-  it("rejects anything that is not a plain unsigned call with zero value", () => {
+  it("rejects anything that is not a plain unsigned BSC call with zero value and a gas limit", () => {
     expect(() => toPendingTx({ ...good, to: "0x12" })).toThrow();
+    expect(() => toPendingTx({ ...good, to: `0x${"0".repeat(40)}` })).toThrow();
     expect(() => toPendingTx({ ...good, data: "0x" })).toThrow();
     expect(() => toPendingTx({ ...good, data: "0xabc" })).toThrow();
     expect(() => toPendingTx({ ...good, value: "1" })).toThrow();
+    expect(() => toPendingTx({ ...good, value: 0 })).toThrow();
     expect(() => toPendingTx({ ...good, gas: 0 })).toThrow();
+    expect(() => toPendingTx({ ...good, gas: "1000000" })).toThrow();
     expect(() => toPendingTx({ ...good, gas: undefined })).toThrow();
-    expect(() => toPendingTxList([])).toThrow();
-    expect(() => toPendingTxList("nope")).toThrow();
+    expect(() => toPendingTx({ ...good, chain_id: undefined })).toThrow();
+    expect(() => toPendingTx({ ...good, chain_id: 56 })).toThrow();
+    expect(() => toPendingTx({ ...good, chain_id: "1" })).toThrow();
+  });
+
+  it("lists must have the exact length and stay on one chain", () => {
+    expect(toPendingTxList([good, good], 2)).toHaveLength(2);
+    expect(() => toPendingTxList([], 2)).toThrow();
+    expect(() => toPendingTxList([good], 2)).toThrow();
+    expect(() => toPendingTxList("nope", 2)).toThrow();
+    expect(() => toPendingTxList([good, { ...good, chain_id: "97" }], 2)).toThrow();
+  });
+});
+
+/** Golden calldata from `cast calldata` (Foundry), independent of our encoder. */
+const GOLDEN = {
+  borrow:
+    "0x1a29492b0000000000000000000000000000000000000000000000000000000000003039" +
+    "0000000000000000000000000000000000000000000000004563918244f40000" +
+    "0000000000000000000000000000000000000000000000000000000000127500" +
+    "0000000000000000000000006666666666666666666666666666666666666666" +
+    "0000000000000000000000000000000000000000000000000052e58b04c25555",
+  repay:
+    "0x895a74850000000000000000000000000000000000000000000000000000000000000007" +
+    "0000000000000000000000000000000000000000000000000000000000003039" +
+    "00000000000000000000000000000000000000000000000045b6770d49b65555",
+  approve:
+    "0x095ea7b30000000000000000000000002222222222222222222222222222222222222222" +
+    "00000000000000000000000000000000000000000000000045b6770d49b65555",
+  deposit: "0xb6b55f250000000000000000000000000000000000000000000000000000000000003039",
+};
+
+describe("calldata (cast-verified selectors and layouts)", () => {
+  it("selectors match `cast sig` of the contract functions", () => {
+    expect(SELECTORS).toEqual(SEL);
+  });
+
+  it("decodes borrow / repay / approve / deposit", () => {
+    expect(decodeBorrow(GOLDEN.borrow)).toEqual({
+      agentId: "12345",
+      amount: "5000000000000000000",
+      term: "1209600",
+      to: ADDR.recipient,
+      maxFee: "23333333333333333",
+    });
+    expect(decodeRepay(GOLDEN.repay)).toEqual({ loanId: "7", agentId: "12345", maxDue: "5023333333333333333" });
+    expect(decodeApprove(GOLDEN.approve)).toEqual({ spender: ADDR.pool, amount: "5023333333333333333" });
+    expect(decodeDeposit(GOLDEN.deposit)).toEqual({ agentId: "12345" });
+  });
+
+  it("decodes the static head of firstLine", () => {
+    const consent = {
+      agentId: "12345",
+      sponsorId: "1",
+      owner: ADDR.owner,
+      maxPremiumBps: "0",
+      nonce: "0",
+      deadline: "1764503600",
+    };
+    expect(decodeFirstLine(encodeFirstLine({ expiry: 1764500900, consent }))).toEqual({
+      agentId: "12345",
+      amount: "5000000000000000000",
+      bonded: false,
+      expiry: "1764500900",
+      consent,
+    });
+  });
+
+  it("the test encoder produces exactly what cast produces", () => {
+    expect(encodeCall(SEL.borrow, ["12345", "5000000000000000000", 1209600, ADDR.recipient, "23333333333333333"])).toBe(
+      GOLDEN.borrow,
+    );
+    expect(encodeCall(SEL.repay, ["7", "12345", "5023333333333333333"])).toBe(GOLDEN.repay);
+    expect(encodeCall(SEL.approve, [ADDR.pool, "5023333333333333333"])).toBe(GOLDEN.approve);
+    // cast calldata firstLine(...) 12345 5e18 false 1764500900 0xaa..(65) (12345,1,owner,0,0,1764503600) 0xab..(65)
+    const firstLine = encodeFirstLine({
+      expiry: 1764500900,
+      consent: { agentId: "12345", sponsorId: "1", owner: ADDR.owner, maxPremiumBps: "0", nonce: "0", deadline: "1764503600" },
+    });
+    expect(firstLine).toBe(
+      "0x23bbfe96" +
+        "0000000000000000000000000000000000000000000000000000000000003039" +
+        "0000000000000000000000000000000000000000000000004563918244f40000" +
+        "0000000000000000000000000000000000000000000000000000000000000000" +
+        "00000000000000000000000000000000000000000000000000000000692c25a4" +
+        "0000000000000000000000000000000000000000000000000000000000000180" +
+        "0000000000000000000000000000000000000000000000000000000000003039" +
+        "0000000000000000000000000000000000000000000000000000000000000001" +
+        "0000000000000000000000001111111111111111111111111111111111111111" +
+        "0000000000000000000000000000000000000000000000000000000000000000" +
+        "0000000000000000000000000000000000000000000000000000000000000000" +
+        "00000000000000000000000000000000000000000000000000000000692c3030" +
+        "0000000000000000000000000000000000000000000000000000000000000200" +
+        "0000000000000000000000000000000000000000000000000000000000000041" +
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" +
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" +
+        "aa00000000000000000000000000000000000000000000000000000000000000" +
+        "0000000000000000000000000000000000000000000000000000000000000041" +
+        "abababababababababababababababababababababababababababababababab" +
+        "abababababababababababababababababababababababababababababababab" +
+        "ab00000000000000000000000000000000000000000000000000000000000000",
+    );
+  });
+
+  it("refuses other selectors, wrong lengths and out-of-range words", () => {
+    expect(decodeBorrow(GOLDEN.repay)).toBeUndefined();
+    expect(decodeBorrow(GOLDEN.borrow + "00")).toBeUndefined();
+    expect(decodeRepay(GOLDEN.repay.slice(0, -64))).toBeUndefined();
+    expect(decodeApprove(`${SEL.approve}${"f".repeat(64)}${"0".repeat(64)}`)).toBeUndefined(); // > 160-bit address
+    expect(decodeFirstLine(`${SEL.firstLine}${"0".repeat(64 * 11)}`)).toBeUndefined();
+  });
+});
+
+describe("qualifies_after", () => {
+  it("number counts, null or later than due never counts, absent says nothing", () => {
+    expect(qualifyTime(1_800_000_000, 1_800_100_000)).toBe(1_800_000_000);
+    expect(qualifyTime(null, 1_800_100_000)).toBeNull();
+    expect(qualifyTime(1_800_200_000, 1_800_100_000)).toBeNull();
+    expect(qualifyTime(undefined, 1_800_100_000)).toBeUndefined();
   });
 });
 
@@ -69,25 +213,40 @@ describe("reminders (spec §9.4)", () => {
     expect(buildReminders(base, now)).toEqual([]);
   });
 
-  it("per-borrowing: due, overdue within grace, grace over", () => {
+  it("per-borrowing: due, overdue within grace, grace over; then how to repay", () => {
     const lines = buildReminders(
       {
         ...base,
         count: 3,
         loans: [
-          { loanId: "1", amountU: "5", dueAt: now + 2 * DAY, defaultableAt: now + 5 * DAY },
+          { loanId: "1", amountU: "5", dueU: "5.02", dueAt: now + 2 * DAY, defaultableAt: now + 5 * DAY },
           { loanId: "2", amountU: "5", dueAt: now - DAY, defaultableAt: now + 2 * DAY },
           { loanId: "3", amountU: "5", dueAt: now - 5 * DAY, defaultableAt: now - 2 * DAY },
         ],
       },
       now,
     );
-    expect(lines[0]).toBe("第 1 笔 5 U 将于 2027-01-17 08:00 UTC 到期");
+    expect(lines[0]).toBe("loan_id 1（借 5 U，应还 5.02 U）将于 2027-01-17 08:00 UTC 到期");
     expect(lines[1]).toBe(
-      "第 2 笔 5 U 已逾期，宽限期到 2027-01-17 08:00 UTC，之后任何人可将其标记为未按期归还，标记永久有效",
+      "loan_id 2（借 5 U）已逾期，宽限期到 2027-01-17 08:00 UTC，之后任何人可将其标记为未按期归还，标记永久有效",
     );
     expect(lines[2]).toContain("宽限期已于");
     expect(lines[2]).toContain("现在任何人都可将其标记为未按期归还");
+    expect(lines[3]).toContain("request_repay");
+  });
+
+  it("says when repaying starts to count, from qualifies_after only", () => {
+    const loan = { loanId: "1", dueAt: now + 5 * DAY };
+    expect(buildReminders({ ...base, count: 1, loans: [{ ...loan, qualifiesAfter: now + DAY }] }, now)[0]).toBe(
+      "loan_id 1将于 2027-01-20 08:00 UTC 到期；2027-01-16 08:00 UTC 之后、到期前归还才计入合格还款",
+    );
+    expect(buildReminders({ ...base, count: 1, loans: [{ ...loan, qualifiesAfter: now - DAY }] }, now)[0]).toContain(
+      "现在到到期前归还都计入合格还款",
+    );
+    expect(buildReminders({ ...base, count: 1, loans: [{ ...loan, qualifiesAfter: null }] }, now)[0]).toContain(
+      "不计入合格还款",
+    );
+    expect(buildReminders({ ...base, count: 1, loans: [loan] }, now)[0]).not.toContain("合格");
   });
 
   it("aggregate fallback when only the summary fields are known", () => {
@@ -100,11 +259,8 @@ describe("reminders (spec §9.4)", () => {
   });
 
   it("mentions borrowings it has no detail for", () => {
-    const lines = buildReminders(
-      { ...base, count: 2, loans: [{ loanId: "7", dueAt: now + DAY }] },
-      now,
-    );
-    expect(lines[0]).toBe("第 7 笔将于 2027-01-16 08:00 UTC 到期");
+    const lines = buildReminders({ ...base, count: 2, loans: [{ loanId: "7", dueAt: now + DAY }] }, now);
+    expect(lines[0]).toBe("loan_id 7将于 2027-01-16 08:00 UTC 到期");
     expect(lines[1]).toContain("另有 1 笔在借");
   });
 
@@ -115,6 +271,28 @@ describe("reminders (spec §9.4)", () => {
       now,
     );
     for (const w of FORBIDDEN_WORDS) expect(lines.join("")).not.toContain(w);
+  });
+});
+
+describe("reason codes (credit_line_api.md table)", () => {
+  const BACKEND_CODES = [
+    "AGENT_NOT_FOUND", "IS_ROOT", "AGENT_DEFAULTED", "ALREADY_LINED", "OWNER_DEFAULTED", "OWNER_HAS_LINE",
+    "OWNER_LIFETIME_LIMIT", "POOL_PAUSED", "TREASURY_FULL", "EPOCH_FULL", "TRUST_FULL", "BLOCKED", "BAD_CONSENT",
+    "BAD_SIGNATURE", "INVITE_PENDING", "RATE_LIMITED", "NEED_BOND", "AGENT_ID_USED", "INVITES_PAUSED",
+    "INVALID_REQUEST", "CREDIT_UNAVAILABLE", "NO_LINE", "OWNER_CHANGED", "LINE_FROZEN", "BOND_MISSING",
+    "LOAN_SIZE_OUT_OF_RANGE", "TERM_OUT_OF_RANGE", "INSUFFICIENT_CAPACITY", "INSUFFICIENT_LIQUIDITY",
+    "LOAN_NOT_FOUND", "LOAN_NOT_ACTIVE",
+  ];
+
+  it("has a dedicated message for exactly the backend's codes", () => {
+    expect([...KNOWN_REASONS].sort()).toEqual([...BACKEND_CODES].sort());
+  });
+
+  it("messages avoid the wording §10.3 rules out", () => {
+    for (const code of BACKEND_CODES) {
+      const text = reasonMessage(code, { retryAt: 1_800_000_000, hasTransaction: true }) + reasonMessage(code);
+      for (const w of FORBIDDEN_WORDS) expect(text, code).not.toContain(w);
+    }
   });
 });
 
@@ -133,12 +311,12 @@ describe("BackendClient outcome (spec §9.3 data.reason)", () => {
     await expect(client.getOutcome("/x")).resolves.toEqual({ ok: true, data: { a: 1 } });
   });
 
-  it("code != 0 with a well-formed data.reason → rejection carrying data", async () => {
-    respond({ code: 7, msg: "secret sql", data: { reason: "EPOCH_FULL", next_epoch_at: 1 } });
+  it("code 1 with a well-formed data.reason → rejection carrying data", async () => {
+    respond({ code: 1, msg: "Rejected", data: { reason: "EPOCH_FULL", next_step: "retry_at", retry_at: 1 } });
     await expect(client.getOutcome("/x")).resolves.toEqual({
       ok: false,
       reason: "EPOCH_FULL",
-      data: { reason: "EPOCH_FULL", next_epoch_at: 1 },
+      data: { reason: "EPOCH_FULL", next_step: "retry_at", retry_at: 1 },
     });
   });
 

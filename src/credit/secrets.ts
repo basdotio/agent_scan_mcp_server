@@ -18,8 +18,12 @@ export const SECRET_REFUSED =
   "这个值看起来像私钥或助记词。本服务绝不接收私钥或助记词，已拒绝且没有发送到任何地方。" +
   "需要的是 owner 对同意书的签名（0x 开头的签名串）。如果刚才粘贴的确实是私钥或助记词，请把它视为已泄露，尽快把资产转到新钱包。";
 
-/** EIP-712 signature: 65-byte ECDSA, 64-byte EIP-2098, or longer EIP-1271 blobs. */
-const SIGNATURE = /^0x(?:[0-9a-fA-F]{2}){64,4096}$/;
+/**
+ * EIP-712 signature: 65-byte ECDSA, or a longer ERC-1271 blob from a contract
+ * wallet; the backend caps it at 2048 bytes (creditLineRequest.go MaxSignatureBytes).
+ */
+export const MAX_SIGNATURE_BYTES = 2048;
+const SIGNATURE = new RegExp(`^0x(?:[0-9a-fA-F]{2}){64,${MAX_SIGNATURE_BYTES}}$`);
 
 export function validateSignature(value: string): string {
   if (looksLikeSecret(value)) throw new CreditInputError(SECRET_REFUSED);

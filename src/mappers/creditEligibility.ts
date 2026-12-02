@@ -1,61 +1,51 @@
 /**
- * Map `GET /agent/api/credit/eligibility` (credit spec §9.3, F-1 step 1).
+ * Map `GET /credit/eligibility` success (code 0; creditLineService.go
+ * `EligibilityResponse`): the public assessment plus `consent` (full EIP-712
+ * JSON) and, for `need_bond`, `bond_transactions` [approve, deposit].
+ * `status = rejected` comes as code 1 and goes through `rejectionPayload`.
  *
- * Only for the applying agent, and only pass/fail per check plus the next step
- * (spec §10.2, BT-11): any raw data the backend attaches (hosts, hashes,
- * quotas, budgets) is dropped by the whitelist below.
+ * Only for the applying agent, and only pass / fail / skipped per check plus
+ * the next step (spec §10.2, BT-11): anything else is dropped.
  */
 import { z } from "zod";
 import { EvmAddress } from "../schemas.js";
-import { formatU, toUnitString } from "../credit/amount.js";
-import { CreditUpstreamError, issuePaths } from "../credit/errors.js";
+import { formatU } from "../credit/amount.js";
+import {
+  type PublicCheck,
+  type TierOut,
+  optNextStep,
+  optUintId,
+  toChecks,
+  toNotes,
+  toTier,
+} from "../credit/assessment.js";
+import { decodeApprove, decodeDeposit } from "../credit/calldata.js";
+import { requireDecoded, requireSame, requireSameAddress } from "../credit/crossCheck.js";
+import { CreditUpstreamError, UPSTREAM_DATA_REFUSED, issuePaths } from "../credit/errors.js";
 import { formatUtc, optTimestamp } from "../credit/format.js";
-import { toPendingTxList, type PendingTx } from "../credit/pendingTx.js";
-import { UintString } from "../credit/schemas.js";
-import { basisLabel, KNOWN_BASES } from "../credit/wording.js";
-import { type Raw, optStr } from "./coerce.js";
+import { CREDIT_CHAIN_IDS, toPendingTxList, type PendingTx } from "../credit/pendingTx.js";
+import { BAW_TX_HINT, HOSTED_NOTICE } from "../credit/wording.js";
+import type { Raw } from "./coerce.js";
 
-export interface CheckResult {
-  id: string;
-  passed: boolean;
-}
+const DecimalString = z.string().regex(/^\d{1,78}$/);
 
-const CHECK_ID = /^[A-Za-z0-9_-]{1,32}$/;
-const MAX_CHECKS = 64;
-
-/** Accepts `[{id|code, passed}]` or `{ "C-1": true, ... }`; keeps only id + boolean. */
-export function toChecks(raw: unknown): CheckResult[] {
-  const entries: Array<[unknown, unknown]> = Array.isArray(raw)
-    ? raw.map((c) => {
-        const r = (c ?? {}) as Raw;
-        return [r.id ?? r.code, r.passed];
-      })
-    : raw && typeof raw === "object"
-      ? Object.entries(raw as Raw)
-      : [];
-  return entries
-    .filter((e): e is [string, boolean] =>
-      typeof e[0] === "string" && CHECK_ID.test(e[0]) && typeof e[1] === "boolean")
-    .slice(0, MAX_CHECKS)
-    .map(([id, passed]) => ({ id, passed }));
-}
-
+/** creditLineEIP712.go `TypedData`: message values are decimal strings, chainId a number. */
 const ConsentTypedData = z.object({
-  domain: z.object({
-    name: z.string().max(64).optional(),
-    version: z.string().max(16).optional(),
-    chainId: z.union([z.number().int().positive(), z.string().regex(/^\d{1,12}$/)]),
-    verifyingContract: EvmAddress,
-  }),
   types: z.record(z.array(z.object({ name: z.string().max(64), type: z.string().max(64) })).max(16)),
   primaryType: z.literal("Consent"),
+  domain: z.object({
+    name: z.string().max(64),
+    version: z.string().max(16),
+    chainId: z.number().int().refine((n) => (CREDIT_CHAIN_IDS as readonly string[]).includes(String(n))),
+    verifyingContract: EvmAddress,
+  }),
   message: z.object({
-    agentId: UintString,
-    sponsorId: UintString,
+    agentId: DecimalString,
+    sponsorId: DecimalString,
     owner: EvmAddress,
-    maxPremiumBps: UintString,
-    nonce: UintString,
-    deadline: UintString,
+    maxPremiumBps: DecimalString,
+    nonce: DecimalString,
+    deadline: DecimalString,
   }),
 });
 
@@ -84,58 +74,106 @@ export function toConsentTypedData(raw: unknown, agentId: string): ConsentTypedD
   return parsed.data;
 }
 
+export interface BondTransactions {
+  transactions: PendingTx[];
+  /** Amount the approve lets the bond contract take, in U. */
+  amountU: string;
+}
+
+/**
+ * `bond_transactions` = [U.approve(bond, amount), bond.deposit(agentId)]
+ * (creditLineTx.go BondDeposit). The approve must name the deposit's contract
+ * as spender and the deposit must be for this agent.
+ */
+export function toBondTransactions(raw: unknown, agentId: string): BondTransactions {
+  const transactions = toPendingTxList(raw, 2);
+  const [approveTx, depositTx] = transactions;
+  const approve = requireDecoded("bond approve", decodeApprove(approveTx.data));
+  const deposit = requireDecoded("bond deposit", decodeDeposit(depositTx.data));
+  requireSameAddress("bond approve spender", approve.spender, depositTx.to);
+  requireSame("bond deposit agentId", deposit.agentId, agentId);
+  return { transactions, amountU: formatU(approve.amount) ?? approve.amount };
+}
+
+export function bondInstructions(amountU: string): string[] {
+  return [
+    `先缴押金：owner 依次发出 bond_transactions 里的两笔交易——第一笔授权押金合约取走 ${amountU} U，` +
+      "第二笔缴押金（只能由 owner 发出）。两笔都上链后再继续。",
+    BAW_TX_HINT,
+    HOSTED_NOTICE,
+  ];
+}
+
 export interface EligibilityOut {
   ok: true;
   agent_id: string;
-  basis?: string;
-  basis_label?: string;
-  amount?: string;
-  amount_u?: string;
-  bonded?: boolean;
-  checks: CheckResult[];
+  status: "ready" | "need_bond";
+  reason?: string;
+  tier?: TierOut;
+  checks: PublicCheck[];
   next_step?: string;
+  notes?: string[];
   consent: ConsentTypedData | null;
-  bond_txs?: PendingTx[];
+  bond_transactions?: PendingTx[];
   instructions: string[];
 }
 
+const STATUSES = ["ready", "need_bond"] as const;
+
 export function toEligibility(data: Raw, agentId: string): EligibilityOut {
-  const basisRaw = optStr(data.basis);
-  const basis = basisRaw && KNOWN_BASES.includes(basisRaw) ? basisRaw : undefined;
-  const amount = toUnitString(data.amount);
+  requireSame("agent_id", optUintId(data.agent_id), agentId);
+  const status = STATUSES.find((s) => s === data.status);
+  if (!status) {
+    throw new CreditUpstreamError(UPSTREAM_DATA_REFUSED, `eligibility status ${String(data.status)}`);
+  }
+  const tier = toTier(data.tier);
   const consent = data.consent == null ? null : toConsentTypedData(data.consent, agentId);
-  const bondTxs = data.bond_txs == null ? undefined : toPendingTxList(data.bond_txs);
-  const nextStep = optStr(data.next_step);
+  const bond = status === "need_bond" && data.bond_transactions != null
+    ? toBondTransactions(data.bond_transactions, agentId)
+    : undefined;
+  const nextStep = optNextStep(data.next_step);
+  const notes = toNotes(data.notes);
 
   return {
     ok: true,
     agent_id: agentId,
-    ...(basis ? { basis, basis_label: basisLabel(basis) } : {}),
-    ...(amount ? { amount, amount_u: formatU(amount) } : {}),
-    ...(typeof data.bonded === "boolean" ? { bonded: data.bonded } : {}),
+    status,
+    ...(status === "need_bond" ? { reason: "NEED_BOND" } : {}),
+    ...(tier ? { tier } : {}),
     checks: toChecks(data.checks),
-    ...(nextStep && /^[a-z0-9_]{1,64}$/.test(nextStep) ? { next_step: nextStep } : {}),
+    ...(nextStep ? { next_step: nextStep } : {}),
+    ...(notes.length > 0 ? { notes } : {}),
     consent,
-    ...(bondTxs ? { bond_txs: bondTxs } : {}),
-    instructions: eligibilityInstructions(consent, bondTxs !== undefined),
+    ...(bond ? { bond_transactions: bond.transactions } : {}),
+    instructions: eligibilityInstructions(status, consent, bond),
   };
 }
 
-function eligibilityInstructions(consent: ConsentTypedData | null, needsBond: boolean): string[] {
-  const steps: string[] = [];
-  if (needsBond) {
-    steps.push("先缴押金：owner 依次发出 bond_txs 里的交易（先授权，再缴押金），完成后再调用 credit_eligibility。");
+function eligibilityInstructions(
+  status: EligibilityOut["status"],
+  consent: ConsentTypedData | null,
+  bond: BondTransactions | undefined,
+): string[] {
+  const bondSteps =
+    status !== "need_bond"
+      ? []
+      : bond
+        ? bondInstructions(bond.amountU)
+        : ["该 agent 需要先缴押金，但后端这次没有返回缴押金的交易。请稍后重新调用 credit_eligibility。"];
+  return [...bondSteps, ...consentSteps(consent)];
+}
+
+function consentSteps(consent: ConsentTypedData | null): string[] {
+  if (!consent) {
+    return ["后端这次没有返回待签的同意书，暂时无法继续。请稍后重新调用 credit_eligibility。"];
   }
-  if (consent) {
-    const deadline = optTimestamp(consent.message.deadline);
-    steps.push(
-      "请 owner 本人用 EIP-712 签署 consent：同意由 BAS Credit 金库为该 agent 提供额度担保，签名本身不转移资金。" +
-        (deadline !== undefined ? `同意书有效期到 ${formatUtc(deadline)}。` : ""),
-      "Binance Agentic Wallet：先在 Binance App 打开开发者模式（一次性），再用 " +
-        `\`baw sign-message preview --binanceChainId ${consent.domain.chainId} --signType EIP712 --message '<consent 的完整 JSON>'\`` +
-        " 预览，owner 确认后 `execute`。",
-      "签好后调用 request_line（agent_id、consent 里的 message、consent_sig），拿到开额度的待发交易，由 owner 自己发出并支付 gas。",
-    );
-  }
-  return steps;
+  const deadline = optTimestamp(consent.message.deadline);
+  return [
+    "请 owner 本人用 EIP-712 签署 consent：同意由 BAS Credit 金库为该 agent 提供额度担保，签名本身不转移资金。" +
+      (deadline !== undefined ? `同意书有效期到 ${formatUtc(deadline)}。` : ""),
+    "Binance Agentic Wallet：先在 Binance App 打开开发者模式（一次性），再用 " +
+      `\`baw sign-message preview --binanceChainId ${consent.domain.chainId} --signType EIP712 --message '<consent 的完整 JSON>'\`` +
+      " 预览，owner 确认后 `execute`。",
+    "签好后调用 request_line（agent_id、consent、consent_sig），拿到开额度的待发交易，由 owner 自己发出并支付 gas。",
+  ];
 }

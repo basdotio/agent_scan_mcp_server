@@ -1,110 +1,180 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
+import { connect, ok, payload, allText, isError, nowSec, FORBIDDEN_WORDS } from "./harness.js";
 import {
-  connect,
-  ok,
-  reject,
-  payload,
-  allText,
-  isError,
-  noRecord,
-  nowSec,
-  tx,
   ADDR,
-  FORBIDDEN_WORDS,
-} from "./harness.js";
+  AGENT,
+  PATH,
+  ROUTE,
+  U5,
+  bondTransactions,
+  consentMessage,
+  consentTypedData,
+  firstLineTx,
+  lineReady,
+  lineRejected,
+  noLoans,
+} from "./fixtures.js";
 
-const LINE = "POST /agent/api/credit/line";
-const CHECK = "GET /agent/api/credit/check";
-
-const consent = (overrides: Record<string, unknown> = {}) => ({
-  agentId: "12345",
-  sponsorId: "1",
-  owner: ADDR.owner,
-  maxPremiumBps: "0",
-  nonce: "0",
-  deadline: String(nowSec() + 3600),
-  ...overrides,
-});
 const SIG = "0x" + "ab".repeat(65);
 
 afterEach(() => vi.unstubAllGlobals());
 
+type Client = Awaited<ReturnType<typeof connect>>["client"];
+const requestLine = (client: Client, consent: unknown = consentMessage(), consent_sig = SIG) =>
+  client.callTool({ name: "request_line", arguments: { agent_id: AGENT, consent, consent_sig } });
+
 describe("request_line", () => {
-  it("forwards consent + signature and returns only the unsigned firstLine tx", async () => {
+  it("forwards consent + signature and returns the invite and the unsigned firstLine transaction", async () => {
+    const signed = consentMessage();
     const expiry = nowSec() + 900;
     const { client, calls } = await connect({
-      [LINE]: () =>
-        ok({
-          agent_id: "12345",
-          basis: "agent_id",
-          amount: "5000000000000000000",
-          bonded: false,
-          expiry,
-          tx: tx(ADDR.treasury, 600000),
-          invite_signature: "0xshould-not-leak",
-        }),
-      [CHECK]: () => noRecord(),
+      [ROUTE.line]: () => lineReady(signed, expiry, { invite_signature: "0xshould-not-leak" }),
+      [ROUTE.loans]: () => noLoans(),
     });
 
-    const signed = consent();
-    const res = await client.callTool({
-      name: "request_line",
-      arguments: { agent_id: "12345", consent: signed, consent_sig: SIG },
-    });
+    const res = await requestLine(client, signed);
     expect(isError(res)).toBe(false);
 
     const post = calls.find((c) => c.method === "POST")!;
-    expect(post.path).toBe("/agent/api/credit/line");
-    expect(post.body).toEqual({ agent_id: "12345", consent: signed, consent_sig: SIG });
+    expect(post.path).toBe(PATH.line);
+    expect(post.body).toEqual({ agent_id: AGENT, consent: signed, consent_sig: SIG });
 
     const out = payload(res);
-    expect(out.ok).toBe(true);
-    expect(out.amount_u).toBe("5");
-    expect(out.tx).toEqual({ to: ADDR.treasury, data: "0xabcdef01", value: "0", gas: "600000" });
-    expect(out.expiry).toBe(expiry);
+    expect(out).toMatchObject({ ok: true, agent_id: AGENT, status: "ready", next_step: "send_transaction" });
+    expect(out.invite).toEqual({
+      basis: "agent_id",
+      basis_label: "Agent ID（免押金）",
+      amount: U5,
+      amount_u: "5",
+      amount_usd: "5",
+      bonded: false,
+      expiry,
+    });
+    const sent = firstLineTx(signed, expiry);
+    expect(out.transaction).toEqual({ chain_id: "56", to: ADDR.treasury, data: sent.data, value: "0", gas: 600000 });
+    expect(out.checks.map((c: { id: string }) => c.id)).toEqual(["C-9", "C-10", "C-11", "C-12"]);
     expect(out).not.toHaveProperty("invite_signature");
     const text = allText(res);
     expect(text).toContain("owner 自己发出");
     expect(text).toContain("不持有密钥");
+    expect(text).not.toContain("Open the credit line"); // backend description is not passed on
     for (const w of FORBIDDEN_WORDS) expect(text).not.toContain(w);
+  });
+
+  it("accepts the whole EIP-712 consent from credit_eligibility and forwards only its message", async () => {
+    const typed = consentTypedData();
+    const { client, calls } = await connect({
+      [ROUTE.line]: () => lineReady(typed.message, nowSec() + 900),
+      [ROUTE.loans]: () => noLoans(),
+    });
+    const res = await requestLine(client, typed);
+    expect(isError(res)).toBe(false);
+    expect(calls.find((c) => c.method === "POST")!.body).toEqual({
+      agent_id: AGENT,
+      consent: typed.message,
+      consent_sig: SIG,
+    });
+  });
+
+  it("refuses a firstLine transaction that does not carry the submitted consent", async () => {
+    const signed = consentMessage();
+    const expiry = nowSec() + 900;
+    const { client } = await connect({
+      [ROUTE.line]: () =>
+        lineReady(signed, expiry, {
+          transaction: firstLineTx({ ...signed, owner: ADDR.recipient }, expiry),
+        }),
+      [ROUTE.loans]: () => noLoans(),
+    });
+    const res = await requestLine(client, signed);
+    expect(isError(res)).toBe(true);
+    expect(allText(res)).toContain("不一致");
+  });
+
+  it("refuses an invite that differs from what the transaction does", async () => {
+    const signed = consentMessage();
+    const expiry = nowSec() + 900;
+    const { client } = await connect({
+      [ROUTE.line]: () =>
+        lineReady(signed, expiry, { invite: { basis: "agent_id", amount: "25000000000000000000", bonded: false, expiry } }),
+      [ROUTE.loans]: () => noLoans(),
+    });
+    expect(isError(await requestLine(client, signed))).toBe(true);
   });
 
   it("surfaces BAD_SIGNATURE as a friendly message", async () => {
     const { client } = await connect({
-      [LINE]: () => reject("BAD_SIGNATURE"),
-      [CHECK]: () => noRecord(),
+      [ROUTE.line]: () => lineRejected("BAD_SIGNATURE", "sign_consent"),
+      [ROUTE.loans]: () => noLoans(),
     });
-    const res = await client.callTool({
-      name: "request_line",
-      arguments: { agent_id: "12345", consent: consent(), consent_sig: SIG },
-    });
-    const out = payload(res);
-    expect(out.ok).toBe(false);
-    expect(out.reason).toBe("BAD_SIGNATURE");
+    const out = payload(await requestLine(client));
+    expect(out).toMatchObject({ ok: false, reason: "BAD_SIGNATURE", next_step: "sign_consent" });
     expect(out.message).toContain("签名");
+    expect(out).not.toHaveProperty("transaction");
   });
 
-  it("INVITE_PENDING hands back the existing pending tx instead of a new one", async () => {
+  it("INVITE_PENDING with a transaction hands back the pending invite to send", async () => {
+    const signed = consentMessage();
+    const expiry = nowSec() + 600;
     const { client } = await connect({
-      [LINE]: () => reject("INVITE_PENDING", { tx: tx(ADDR.treasury), expiry: nowSec() + 600 }),
-      [CHECK]: () => noRecord(),
+      [ROUTE.line]: () =>
+        lineRejected("INVITE_PENDING", "send_pending_transaction", {
+          checks: [{ id: "C-11", status: "fail" }],
+          invite: { basis: "agent_id", amount: U5, amount_usd: "5", bonded: false, expiry },
+          transaction: firstLineTx(signed, expiry),
+        }),
+      [ROUTE.loans]: () => noLoans(),
     });
-    const res = await client.callTool({
-      name: "request_line",
-      arguments: { agent_id: "12345", consent: consent(), consent_sig: SIG },
+    const out = payload(await requestLine(client, signed));
+    expect(out).toMatchObject({ ok: false, reason: "INVITE_PENDING", next_step: "send_pending_transaction" });
+    expect(out.message).toContain("已附在 transaction 里");
+    expect(out.transaction).toMatchObject({ chain_id: "56", to: ADDR.treasury, value: "0", gas: 600000 });
+    expect(out.invite).toMatchObject({ amount_u: "5", bonded: false, expiry });
+    expect(out.instructions.join("\n")).toContain("之前那份尚未过期的邀请");
+  });
+
+  it("INVITE_PENDING without a transaction explains why nothing can be sent", async () => {
+    const { client } = await connect({
+      [ROUTE.line]: () => lineRejected("INVITE_PENDING", "send_pending_transaction"),
+      [ROUTE.loans]: () => noLoans(),
     });
-    const out = payload(res);
-    expect(out.reason).toBe("INVITE_PENDING");
-    expect(out.tx.to).toBe(ADDR.treasury);
+    const out = payload(await requestLine(client));
+    expect(out).not.toHaveProperty("transaction");
+    expect(out.message).toContain("无法附上可发出的交易");
+  });
+
+  it("NEED_BOND on line returns the bond transactions", async () => {
+    const { client } = await connect({
+      [ROUTE.line]: () =>
+        lineRejected("NEED_BOND", "deposit_bond", {
+          status: "need_bond",
+          tier: { basis: "bond", amount: U5, amount_usd: "5", bonded: true },
+          bond_transactions: bondTransactions(),
+        }),
+      [ROUTE.loans]: () => noLoans(),
+    });
+    const out = payload(await requestLine(client));
+    expect(out).toMatchObject({ ok: false, reason: "NEED_BOND", next_step: "deposit_bond" });
+    expect(out.tier).toMatchObject({ basis: "bond", bonded: true });
+    expect(out.bond_transactions.map((t: { gas: number }) => t.gas)).toEqual([100000, 300000]);
+  });
+
+  it("drops a transaction attached to any other rejection", async () => {
+    const signed = consentMessage();
+    const { client } = await connect({
+      [ROUTE.line]: () =>
+        lineRejected("EPOCH_FULL", "retry_at", { retry_at: nowSec() + 3600, transaction: firstLineTx(signed, nowSec()) }),
+      [ROUTE.loans]: () => noLoans(),
+    });
+    const out = payload(await requestLine(client, signed));
+    expect(out.reason).toBe("EPOCH_FULL");
+    expect(out).not.toHaveProperty("transaction");
   });
 
   it("refuses anything that looks like a private key and never calls the backend", async () => {
-    const { client, calls } = await connect({ [LINE]: () => ok({}) });
+    const { client, calls } = await connect({ [ROUTE.line]: () => ok({}) });
     const key = "0x" + "1f".repeat(32);
-    const res = await client.callTool({
-      name: "request_line",
-      arguments: { agent_id: "12345", consent: consent(), consent_sig: key },
-    });
+    const res = await requestLine(client, consentMessage(), key);
     expect(isError(res)).toBe(true);
     const text = allText(res);
     expect(text).toContain("私钥");
@@ -113,55 +183,51 @@ describe("request_line", () => {
   });
 
   it("refuses a seed phrase in the signature field", async () => {
-    const { client, calls } = await connect({ [LINE]: () => ok({}) });
+    const { client, calls } = await connect({ [ROUTE.line]: () => ok({}) });
     const words = Array.from({ length: 12 }, () => "abandon").join(" ");
-    const res = await client.callTool({
-      name: "request_line",
-      arguments: { agent_id: "12345", consent: consent(), consent_sig: words },
-    });
+    const res = await requestLine(client, consentMessage(), words);
     expect(isError(res)).toBe(true);
     expect(allText(res)).not.toContain("abandon");
     expect(calls).toHaveLength(0);
   });
 
   it("checks the consent locally (agent mismatch, premium, expired) before calling the backend", async () => {
-    const { client, calls } = await connect({ [LINE]: () => ok({}) });
+    const { client, calls } = await connect({ [ROUTE.line]: () => ok({}) });
     const cases = [
-      consent({ agentId: "999" }),
-      consent({ maxPremiumBps: "1" }),
-      consent({ deadline: String(nowSec() - 10) }),
+      consentMessage({ agentId: "999" }),
+      consentMessage({ maxPremiumBps: "1" }),
+      consentMessage({ deadline: String(nowSec() - 10) }),
     ];
-    for (const c of cases) {
-      const res = await client.callTool({
-        name: "request_line",
-        arguments: { agent_id: "12345", consent: c, consent_sig: SIG },
-      });
-      expect(isError(res)).toBe(true);
-    }
+    for (const c of cases) expect(isError(await requestLine(client, c))).toBe(true);
     expect(calls).toHaveLength(0);
   });
 
   it("does not accept unknown fields inside consent (e.g. a key)", async () => {
-    const { client, calls } = await connect({ [LINE]: () => ok({}) });
+    const { client, calls } = await connect({ [ROUTE.line]: () => ok({}) });
+    await expect(requestLine(client, { ...consentMessage(), privateKey: "0x01" })).rejects.toThrow();
     await expect(
-      client.callTool({
-        name: "request_line",
-        arguments: { agent_id: "12345", consent: { ...consent(), privateKey: "0x01" }, consent_sig: SIG },
-      }),
+      requestLine(client, { ...consentTypedData(), privateKey: "0x01" }),
     ).rejects.toThrow();
     expect(calls).toHaveLength(0);
   });
 
-  it("refuses a malformed tx from the backend rather than passing it on", async () => {
-    const { client } = await connect({
-      [LINE]: () => ok({ agent_id: "12345", amount: "5000000000000000000", tx: { ...tx(ADDR.treasury), to: "0xnope" } }),
-      [CHECK]: () => noRecord(),
-    });
-    const res = await client.callTool({
-      name: "request_line",
-      arguments: { agent_id: "12345", consent: consent(), consent_sig: SIG },
-    });
-    expect(isError(res)).toBe(true);
-    expect(allText(res)).not.toContain("0xnope");
+  it("refuses a malformed transaction from the backend rather than passing it on", async () => {
+    const signed = consentMessage();
+    const expiry = nowSec() + 900;
+    const bad = [
+      { ...firstLineTx(signed, expiry), to: "0xnope" },
+      { ...firstLineTx(signed, expiry), value: "1" },
+      { ...firstLineTx(signed, expiry), chain_id: "1" },
+      { ...firstLineTx(signed, expiry), gas: undefined },
+    ];
+    for (const transaction of bad) {
+      const { client } = await connect({
+        [ROUTE.line]: () => lineReady(signed, expiry, { transaction }),
+        [ROUTE.loans]: () => noLoans(),
+      });
+      const res = await requestLine(client, signed);
+      expect(isError(res)).toBe(true);
+      expect(allText(res)).not.toContain("0xnope");
+    }
   });
 });

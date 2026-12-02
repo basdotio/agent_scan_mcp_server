@@ -36,7 +36,8 @@ export const UAmountInput = z.union([
 export const TermDays = z.number().int().min(1).max(365);
 
 /**
- * The `message` of the EIP-712 Consent the owner signed (spec F-1 step 3).
+ * The `message` of the EIP-712 Consent the owner signed (credit_line_api.md
+ * `POST /credit/line`; numbers as strings or JSON numbers).
  * Strict: unknown fields are rejected, so nothing else can ride along.
  */
 export const ConsentMessage = z
@@ -51,3 +52,34 @@ export const ConsentMessage = z
   .strict();
 
 export type ConsentMessageInput = z.infer<typeof ConsentMessage>;
+
+const TypedField = z.object({ name: z.string().max(64), type: z.string().max(64) }).strict();
+
+/**
+ * The whole EIP-712 object credit_eligibility returned. The backend also
+ * accepts it (it uses `message`); we forward only the message.
+ */
+export const ConsentTypedDataInput = z
+  .object({
+    types: z.record(z.array(TypedField).max(16)),
+    primaryType: z.literal("Consent"),
+    domain: z
+      .object({
+        name: z.string().max(64),
+        version: z.string().max(16),
+        chainId: z.union([z.number().int().positive(), z.string().regex(/^\d{1,12}$/)]),
+        verifyingContract: EvmAddress,
+      })
+      .strict(),
+    message: ConsentMessage,
+  })
+  .strict();
+
+/** Either form; normalize with `consentMessageOf`. */
+export const ConsentInput = z.union([ConsentMessage, ConsentTypedDataInput]);
+
+export type ConsentInputValue = z.infer<typeof ConsentInput>;
+
+export function consentMessageOf(consent: ConsentInputValue): ConsentMessageInput {
+  return "message" in consent ? consent.message : consent;
+}

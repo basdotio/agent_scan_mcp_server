@@ -5,16 +5,18 @@ import { AgentId, EvmAddress } from "../schemas.js";
 import { agentReminders } from "../credit/agentReminders.js";
 import { parseUAmount } from "../credit/amount.js";
 import { CreditInputError } from "../credit/errors.js";
-import { isRaw } from "../credit/loanStatus.js";
 import { creditResult, rejectionPayload } from "../credit/result.js";
 import { TermDays, UAmountInput } from "../credit/schemas.js";
 import { describe } from "../credit/wording.js";
-import { toBorrowQuote } from "../mappers/creditTx.js";
+import { asRaw } from "../mappers/coerce.js";
+import { toBorrowQuote } from "../mappers/creditBorrow.js";
 
 const inputShape = {
   agent_id: AgentId,
   amount: UAmountInput.describe("Amount to borrow in U (e.g. 5). Sent to the backend in smallest units."),
-  term_days: TermDays.describe("Term in days. At least 8 is recommended: repay after 7 full days and before the due date."),
+  term_days: TermDays.describe(
+    "Term in whole days. The quote returns the recommended minimum term and the time after which repaying counts toward a higher line.",
+  ),
   to: EvmAddress.describe("Address that receives the borrowed U; can be any address. The owner should confirm it."),
 };
 
@@ -51,7 +53,7 @@ export function registerRequestBorrow(server: McpServer, client: BackendClient):
         to,
       });
       const body = res.ok
-        ? toBorrowQuote(isRaw(res.data) ? res.data : {}, request)
+        ? toBorrowQuote(asRaw(res.data), request)
         : rejectionPayload(res.reason, res.data);
       return creditResult(body, await agentReminders(client, agent_id));
     },

@@ -1,105 +1,130 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
+import { connect, reject, payload, allText, lastBlock, isError, nowSec, DAY, FORBIDDEN_WORDS } from "./harness.js";
 import {
-  connect,
-  ok,
-  reject,
-  payload,
-  allText,
-  lastBlock,
-  isError,
-  recordWithActive,
-  nowSec,
-  tx,
-  DAY,
   ADDR,
-  FORBIDDEN_WORDS,
-} from "./harness.js";
-
-const REPAY = "GET /agent/api/credit/tx/repay";
-const CHECK = "GET /agent/api/credit/check";
-
-const repayQuote = (overrides: Record<string, unknown> = {}) =>
-  ok({
-    loan_id: "42",
-    agent_id: "12345",
-    due: "5023333333333333333",
-    due_at: nowSec() + 3 * DAY,
-    defaultable_at: nowSec() + 6 * DAY,
-    txs: [tx(ADDR.token, 80000), tx(ADDR.pool, 350000)],
-    ...overrides,
-  });
+  AGENT,
+  DUE,
+  LOAN,
+  PATH,
+  ROUTE,
+  loanItem,
+  loansPage,
+  noLoans,
+  repayQuote,
+  repayTransactions,
+} from "./fixtures.js";
 
 afterEach(() => vi.unstubAllGlobals());
 
+type Client = Awaited<ReturnType<typeof connect>>["client"];
+const repay = (client: Client, loan_id: unknown = LOAN) =>
+  client.callTool({ name: "request_repay", arguments: { loan_id } });
+
 describe("request_repay", () => {
-  it("returns the amount due and the approve + repay txs, with a reminder", async () => {
+  it("returns the amount due and the two transactions (approve, then repay), with a reminder", async () => {
     const dueAt = nowSec() + 3 * DAY;
     const { client, calls } = await connect({
-      [REPAY]: () => repayQuote({ due_at: dueAt }),
-      [CHECK]: () => recordWithActive(dueAt),
+      [ROUTE.repay]: () => repayQuote({ due_at: dueAt }),
+      [ROUTE.loans]: () => loansPage([loanItem({ due_at: dueAt })]),
     });
 
-    const res = await client.callTool({ name: "request_repay", arguments: { loan_id: 42 } });
+    const res = await repay(client, 7);
     expect(isError(res)).toBe(false);
-    expect(calls[0].path).toBe("/agent/api/credit/tx/repay");
-    expect(calls[0].query).toEqual({ loan_id: "42" });
-    expect(calls[1].query).toEqual({ agent_id: "12345" });
+    expect(calls.map((c) => c.path)).toEqual([PATH.repay, PATH.loans]);
+    expect(calls[0].query).toEqual({ loan_id: LOAN });
+    expect(calls[1].query).toMatchObject({ agent_id: AGENT, status: "active" });
 
     const out = payload(res);
-    expect(out.ok).toBe(true);
-    expect(out.due_u).toBe("5.023333333333333333");
-    expect(out.txs).toEqual([
-      { to: ADDR.token, data: "0xabcdef01", value: "0", gas: "80000" },
-      { to: ADDR.pool, data: "0xabcdef01", value: "0", gas: "350000" },
+    expect(out).toMatchObject({ ok: true, loan_id: LOAN, agent_id: AGENT, due: DUE, due_u: "5.023333333333333333" });
+    expect(out).toMatchObject({ past_due: false, in_grace: false, markable: false });
+    const [approve, pay] = repayTransactions();
+    expect(out.transactions).toEqual([
+      { chain_id: "56", to: ADDR.token, data: approve.data, value: "0", gas: 100000 },
+      { chain_id: "56", to: ADDR.pool, data: pay.data, value: "0", gas: 350000 },
     ]);
     const text = allText(res);
     expect(text).toContain("一次还清");
     expect(text).toContain("先授权");
+    expect(text).toContain("建议 gas：授权 100000，还款 350000");
+    expect(text).toContain("现在归还算按时，并计入合格还款");
     for (const w of FORBIDDEN_WORDS) expect(text).not.toContain(w);
-    expect(lastBlock(res)).toContain("将于");
+    expect(lastBlock(res)).toContain(`loan_id ${LOAN}（借 5 U，应还 5.023333333333333333 U）将于`);
+  });
+
+  it("before qualifies_after: says repaying now is on time but does not count yet", async () => {
+    const later = nowSec() + DAY;
+    const { client } = await connect({
+      [ROUTE.repay]: () => repayQuote({ qualifies_after: later }),
+      [ROUTE.loans]: () => noLoans(),
+    });
+    const out = payload(await repay(client));
+    expect(out.qualifies_after).toBe(later);
+    expect(out.instructions.join("\n")).toContain("不计入合格还款");
+  });
+
+  it("qualifies_after null: says it never counts", async () => {
+    const { client } = await connect({
+      [ROUTE.repay]: () => repayQuote({ qualifies_after: null }),
+      [ROUTE.loans]: () => noLoans(),
+    });
+    const out = payload(await repay(client));
+    expect(out.qualifies_after).toBeNull();
+    expect(out.instructions.join("\n")).toContain("期限短于合格持有期");
   });
 
   it("warns that an overdue borrowing can be marked once the grace period ends", async () => {
     const dueAt = nowSec() - DAY;
     const { client } = await connect({
-      [REPAY]: () => repayQuote({ due_at: dueAt, defaultable_at: dueAt + 3 * DAY }),
-      [CHECK]: () => recordWithActive(dueAt, {
-        repayment: { active_loans: 1, principal_out_usd: "5", next_due_at: dueAt, past_due: true },
-      }),
+      [ROUTE.repay]: () =>
+        repayQuote({ due_at: dueAt, defaultable_at: dueAt + 3 * DAY, past_due: true, in_grace: true }),
+      [ROUTE.loans]: () => loansPage([loanItem({ due_at: dueAt, defaultable_at: dueAt + 3 * DAY })]),
     });
-    const res = await client.callTool({ name: "request_repay", arguments: { loan_id: "42" } });
+    const res = await repay(client);
+    expect(payload(res).instructions.join("\n")).toContain("这笔已逾期");
     const tail = lastBlock(res);
     expect(tail).toContain("已逾期，宽限期到");
     expect(tail).toContain("标记永久有效");
   });
 
-  it("surfaces a business rejection with a friendly message", async () => {
-    const { client, calls } = await connect({ [REPAY]: () => reject("LOAN_NOT_ACTIVE") });
-    const res = await client.callTool({ name: "request_repay", arguments: { loan_id: "42" } });
-    expect(isError(res)).toBe(false);
-    const out = payload(res);
-    expect(out.ok).toBe(false);
-    expect(out.reason).toBe("LOAN_NOT_ACTIVE");
-    expect(out.message).toContain("已结清");
-    expect(calls).toHaveLength(1); // no agent_id known → no record lookup
+  it("adds the borrowing being repaid to the reminders when the list does not have it yet", async () => {
+    const { client } = await connect({ [ROUTE.repay]: () => repayQuote(), [ROUTE.loans]: () => noLoans() });
+    expect(lastBlock(await repay(client))).toContain(`loan_id ${LOAN}（应还 5.023333333333333333 U）将于`);
   });
 
-  it("refuses when the backend returns no transactions", async () => {
-    const { client } = await connect({
-      [REPAY]: () => repayQuote({ txs: [] }),
-      [CHECK]: () => recordWithActive(nowSec() + DAY),
+  it("surfaces a business rejection with a friendly message", async () => {
+    const { client, calls } = await connect({
+      [ROUTE.repay]: () => reject("LOAN_NOT_ACTIVE", { next_step: "not_available" }),
     });
-    expect(isError(await client.callTool({ name: "request_repay", arguments: { loan_id: "42" } }))).toBe(true);
+    const res = await repay(client);
+    expect(isError(res)).toBe(false);
+    const out = payload(res);
+    expect(out).toMatchObject({ ok: false, reason: "LOAN_NOT_ACTIVE", next_step: "not_available" });
+    expect(out.message).toContain("已结清");
+    expect(calls).toHaveLength(1); // no agent_id known → no loans lookup
+  });
+
+  describe("refuses transactions that do not repay this loan", () => {
+    const cases: Array<[string, () => unknown]> = [
+      ["only one transaction", () => repayQuote({ transactions: repayTransactions().slice(1) })],
+      ["loan_id echo", () => repayQuote({ loan_id: "8" })],
+      ["missing agent_id", () => repayQuote({ agent_id: undefined })],
+      ["repay for another loan", () => repayQuote({}, { loanId: "8" })],
+      ["repay for another agent", () => repayQuote({}, { agentId: "999" })],
+      ["maxDue != due", () => repayQuote({}, { maxDue: "1" })],
+      ["approve amount != due", () => repayQuote({}, { approveAmount: "1" })],
+      ["approve spender is not the pool", () => repayQuote({}, { spender: ADDR.recipient })],
+      ["transactions in the wrong order", () => repayQuote({ transactions: [...repayTransactions()].reverse() })],
+    ];
+    it.each(cases)("%s", async (_name, route) => {
+      const { client } = await connect({ [ROUTE.repay]: route, [ROUTE.loans]: () => noLoans() });
+      expect(isError(await repay(client))).toBe(true);
+    });
   });
 
   it("rejects an invalid loan_id before calling the backend", async () => {
     const { client, calls } = await connect({});
-    await expect(
-      client.callTool({ name: "request_repay", arguments: { loan_id: "abc" } }),
-    ).rejects.toThrow();
-    await expect(
-      client.callTool({ name: "request_repay", arguments: { loan_id: 0 } }),
-    ).rejects.toThrow();
+    await expect(repay(client, "abc")).rejects.toThrow();
+    await expect(repay(client, 0)).rejects.toThrow();
     expect(calls).toHaveLength(0);
   });
 });

@@ -42,6 +42,14 @@ export function toUnitString(v: unknown): string | undefined {
   return toBigInt(v)?.toString();
 }
 
+/** Sum of smallest-unit amounts as a decimal string; undefined if any is not an amount. */
+export function sumUnits(...values: unknown[]): string | undefined {
+  const parts = values.map(toBigInt);
+  return parts.every((p): p is bigint => p !== undefined)
+    ? parts.reduce((a, b) => a + b, 0n).toString()
+    : undefined;
+}
+
 function toBigInt(v: unknown): bigint | undefined {
   if (typeof v === "bigint") return v >= 0n ? v : undefined;
   if (typeof v === "number") {

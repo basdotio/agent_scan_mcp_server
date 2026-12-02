@@ -24,7 +24,7 @@ export const describe = (purpose: string, money: boolean): string =>
 export const HOSTED_NOTICE = "本服务不持有密钥、不签名、不代发交易；请 owner 预览确认后自行发出。";
 
 export const BAW_TX_HINT =
-  "Binance Agentic Wallet：用 `baw contract-call preview --to <tx.to> --inputData <tx.data>` 预览，owner 确认后再 `execute`。";
+  "Binance Agentic Wallet：每笔交易用 `baw contract-call preview --to <to> --inputData <data>` 预览，owner 确认后再 `execute`。";
 
 /** Spec §10.1: how a line was granted. */
 const BASIS_LABELS: Record<string, string> = {

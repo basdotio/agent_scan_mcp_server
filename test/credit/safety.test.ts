@@ -8,7 +8,20 @@ import { describe, it, expect, afterEach, vi } from "vitest";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { connect, FORBIDDEN_WORDS } from "./harness.js";
+import { connect, isError, nowSec, FORBIDDEN_WORDS } from "./harness.js";
+import {
+  AGENT,
+  ADDR,
+  LOAN,
+  borrowQuote,
+  checkRecord,
+  consentMessage,
+  eligibilityReady,
+  lineReady,
+  loanItem,
+  loansPage,
+  repayQuote,
+} from "./fixtures.js";
 
 const CREDIT_TOOLS = [
   "credit_record",
@@ -65,6 +78,35 @@ describe("credit tool registration", () => {
     expect(props("request_line")).toEqual(["agent_id", "consent", "consent_sig"]);
     expect(props("request_borrow")).toEqual(["agent_id", "amount", "term_days", "to"]);
     expect(props("request_repay")).toEqual(["loan_id"]);
+  });
+});
+
+describe("backend routes", () => {
+  // Literal paths on purpose: AGENT_SCAN_API_BASE is the backend root, whose router
+  // registers agent/credit/... (the public proxy's /agent/api/... prefix would 404).
+  it("each credit tool calls exactly its backend route, plus the active loans list", async () => {
+    const signed = consentMessage();
+    const { client, calls } = await connect({
+      "GET /agent/credit/check": () => checkRecord(),
+      "GET /agent/credit/loans": () => loansPage([loanItem()]),
+      "GET /agent/credit/eligibility": () => eligibilityReady(),
+      "POST /agent/credit/line": () => lineReady(signed, nowSec() + 900),
+      "GET /agent/credit/tx/borrow": () => borrowQuote(),
+      "GET /agent/credit/tx/repay": () => repayQuote(),
+    });
+    const runs: Array<[string, Record<string, unknown>, string]> = [
+      ["credit_record", { agent_id: AGENT }, "GET /agent/credit/check"],
+      ["credit_eligibility", { agent_id: AGENT }, "GET /agent/credit/eligibility"],
+      ["request_line", { agent_id: AGENT, consent: signed, consent_sig: "0x" + "ab".repeat(65) }, "POST /agent/credit/line"],
+      ["request_borrow", { agent_id: AGENT, amount: "5", term_days: 14, to: ADDR.recipient }, "GET /agent/credit/tx/borrow"],
+      ["request_repay", { loan_id: LOAN }, "GET /agent/credit/tx/repay"],
+    ];
+    for (const [name, args, route] of runs) {
+      calls.length = 0;
+      const res = await client.callTool({ name, arguments: args });
+      expect(isError(res), name).toBe(false);
+      expect(calls.map((c) => `${c.method} ${c.path}`), name).toEqual([route, "GET /agent/credit/loans"]);
+    }
   });
 });
 

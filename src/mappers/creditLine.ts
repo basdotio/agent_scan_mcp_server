@@ -1,0 +1,131 @@
+/**
+ * Map `POST /credit/line` (creditLinePublic.go `LineResponse`):
+ *   success (code 0, status ready): public assessment + `invite{basis, amount,
+ *     amount_usd, bonded, expiry}` + `transaction` (treasury.firstLine);
+ *   rejection (code 1): same structure with `reason`. Same-owner
+ *     INVITE_PENDING adds the pending invite and its `transaction`; NEED_BOND
+ *     adds `bond_transactions`. Other rejections carry no transaction.
+ *
+ * The firstLine calldata is decoded and must be for this agent and carry
+ * exactly the consent we submitted; the invite shown to the owner (amount,
+ * bonded, expiry) is read from the calldata and must match the backend's.
+ */
+import { formatU } from "../credit/amount.js";
+import { type InviteOut, type TierOut, optUintId, toChecks, toInvite, toNotes, optNextStep, toTier } from "../credit/assessment.js";
+import { decodeFirstLine, type FirstLineCall } from "../credit/calldata.js";
+import { requireDecoded, requireSame, requireSameAddress } from "../credit/crossCheck.js";
+import { CreditUpstreamError, UPSTREAM_DATA_REFUSED } from "../credit/errors.js";
+import { formatUtc, optTimestamp } from "../credit/format.js";
+import { toPendingTx, type PendingTx } from "../credit/pendingTx.js";
+import { type Rejection, rejectionPayload } from "../credit/result.js";
+import type { ConsentMessageInput } from "../credit/schemas.js";
+import { BAW_TX_HINT, HOSTED_NOTICE } from "../credit/wording.js";
+import { bondInstructions, toBondTransactions } from "./creditEligibility.js";
+import type { Raw } from "./coerce.js";
+
+const canonical = (uint: string): string => BigInt(uint).toString();
+
+/** The firstLine call must be for this agent and embed the consent we sent. */
+function checkFirstLine(tx: PendingTx, agentId: string, consent: ConsentMessageInput): FirstLineCall {
+  const call = requireDecoded("firstLine", decodeFirstLine(tx.data));
+  requireSame("firstLine id", call.agentId, agentId);
+  const c = call.consent;
+  requireSame("firstLine consent.agentId", c.agentId, canonical(consent.agentId));
+  requireSame("firstLine consent.sponsorId", c.sponsorId, canonical(consent.sponsorId));
+  requireSameAddress("firstLine consent.owner", c.owner, consent.owner);
+  requireSame("firstLine consent.maxPremiumBps", c.maxPremiumBps, "0");
+  requireSame("firstLine consent.nonce", c.nonce, canonical(consent.nonce));
+  requireSame("firstLine consent.deadline", c.deadline, canonical(consent.deadline));
+  return call;
+}
+
+/** Invite as the transaction will execute it; backend values must agree where given. */
+function inviteOf(call: FirstLineCall, raw: unknown): InviteOut {
+  const backend = toInvite(raw) ?? {};
+  if (backend.amount !== undefined) requireSame("invite.amount", backend.amount, call.amount);
+  if (backend.bonded !== undefined) requireSame("invite.bonded", String(backend.bonded), String(call.bonded));
+  if (backend.expiry !== undefined) requireSame("invite.expiry", String(backend.expiry), call.expiry);
+  const expiry = optTimestamp(call.expiry);
+  return {
+    ...backend,
+    amount: call.amount,
+    amount_u: formatU(call.amount),
+    bonded: call.bonded,
+    ...(expiry !== undefined ? { expiry } : {}),
+  };
+}
+
+function sendInstructions(tx: PendingTx, invite: InviteOut, pending: boolean): string[] {
+  const kind = invite.bonded ? "押金通道" : "免押金";
+  return [
+    (pending ? "这是之前那份尚未过期的邀请对应的开额度交易" : "这是开额度的待发交易") +
+      `：额度 ${invite.amount_u} U（${kind}），由 owner 自己发出并支付 gas（建议 gas ${tx.gas}）。` +
+      "开通后可在额度内借款，借款与还款都动用真实资金。",
+    invite.expiry !== undefined
+      ? `请在 ${formatUtc(invite.expiry)} 前发出；过期后需要从 credit_eligibility 重新开始。`
+      : "后端没有给出邀请的过期时间；邀请有效期很短，请尽快发出，过期后需要从 credit_eligibility 重新开始。",
+    BAW_TX_HINT,
+    HOSTED_NOTICE,
+  ];
+}
+
+export function toLineOffer(data: Raw, agentId: string, consent: ConsentMessageInput) {
+  requireSame("agent_id", optUintId(data.agent_id), agentId);
+  if (data.status !== "ready") {
+    throw new CreditUpstreamError(UPSTREAM_DATA_REFUSED, `line success with status ${String(data.status)}`);
+  }
+  const transaction = toPendingTx(data.transaction);
+  const invite = inviteOf(checkFirstLine(transaction, agentId, consent), data.invite);
+  const nextStep = optNextStep(data.next_step);
+  const notes = toNotes(data.notes);
+  return {
+    ok: true as const,
+    agent_id: agentId,
+    status: "ready" as const,
+    invite,
+    checks: toChecks(data.checks),
+    ...(nextStep ? { next_step: nextStep } : {}),
+    ...(notes.length > 0 ? { notes } : {}),
+    transaction,
+    instructions: sendInstructions(transaction, invite, false),
+  };
+}
+
+export interface LineRejection extends Rejection {
+  tier?: TierOut;
+  invite?: InviteOut;
+  transaction?: PendingTx;
+  bond_transactions?: PendingTx[];
+  instructions?: string[];
+}
+
+export function toLineRejection(
+  reason: string,
+  data: Raw,
+  agentId: string,
+  consent: ConsentMessageInput,
+): LineRejection {
+  const pendingTx = reason === "INVITE_PENDING" && data.transaction != null;
+  const base = rejectionPayload(reason, data, { hasTransaction: pendingTx });
+  if (pendingTx) {
+    requireSame("agent_id", optUintId(data.agent_id), agentId);
+    const transaction = toPendingTx(data.transaction);
+    const invite = inviteOf(checkFirstLine(transaction, agentId, consent), data.invite);
+    return { ...base, invite, transaction, instructions: sendInstructions(transaction, invite, true) };
+  }
+  if (reason === "NEED_BOND" && data.bond_transactions != null) {
+    requireSame("agent_id", optUintId(data.agent_id), agentId);
+    const bond = toBondTransactions(data.bond_transactions, agentId);
+    const tier = toTier(data.tier);
+    return {
+      ...base,
+      ...(tier ? { tier } : {}),
+      bond_transactions: bond.transactions,
+      instructions: [
+        ...bondInstructions(bond.amountU),
+        "押金上链后，用同一份已签的同意书再次调用 request_line；同意书已过期就先重新调用 credit_eligibility。",
+      ],
+    };
+  }
+  return base;
+}

@@ -4,18 +4,25 @@
  * never the words it rules out.
  *
  * Two levels of detail:
- * - per borrowing (`loans`), when the backend tells us loan id / due / grace end;
- * - aggregate (`count`, `principalOutU`, `nextDueAt`, `pastDue`) from `check`'s
- *   `repayment` block, which has no grace end date.
+ * - per borrowing (`loans`), from `GET /credit/loans?status=active`: loan id,
+ *   amounts, due time and end of grace;
+ * - aggregate (`count`, `principalOutU`, `nextDueAt`, `pastDue`) from
+ *   `check`'s `repayment` block, used only when the list is unavailable.
  */
 import { formatUtc } from "./format.js";
+import { NEVER_QUALIFIES, type QualifyTime } from "./qualify.js";
 
 export interface OpenLoan {
   loanId?: string;
+  /** Principal in U. */
   amountU?: string;
+  /** Principal plus the full fee, in U. */
+  dueU?: string;
   dueAt: number;
   /** dueAt + grace; after this anyone may mark it (spec F-4). */
   defaultableAt?: number;
+  /** See qualify.ts: after this (and by dueAt) repaying counts; null = never counts. */
+  qualifiesAfter?: QualifyTime;
 }
 
 export interface LoanStatus {
@@ -30,26 +37,29 @@ export const EMPTY_LOAN_STATUS: LoanStatus = { count: 0, loans: [], pastDue: fal
 
 const MARK_AFTER_GRACE = "之后任何人可将其标记为未按期归还，标记永久有效";
 
+export const REPAY_HINT = "还款：调用 request_repay 并传入对应的 loan_id（一次还清，任何地址都可以代还）。";
+
 export function buildReminders(status: LoanStatus, now: number): string[] {
   if (status.loans.length > 0) {
     const lines = status.loans.map((loan) => loanLine(loan, now));
     const undetailed = status.count - status.loans.length;
-    return undetailed > 0
-      ? [...lines, `另有 ${undetailed} 笔在借，可用 credit_record 查看到期时间`]
-      : lines;
+    const more = undetailed > 0 ? [`另有 ${undetailed} 笔在借，可用 credit_record 查看到期时间`] : [];
+    const hint = status.loans.some((l) => l.loanId !== undefined) ? [REPAY_HINT] : [];
+    return [...lines, ...more, ...hint];
   }
   return status.count > 0 ? [aggregateLine(status, now)] : [];
 }
 
 function loanLine(loan: OpenLoan, now: number): string {
-  const head = loan.loanId
-    ? `第 ${loan.loanId} 笔${loan.amountU ? ` ${loan.amountU} U ` : ""}`
-    : `有 1 笔在借${loan.amountU ? `（${loan.amountU} U）` : ""}，`;
-  return head + loanState(loan, now);
+  const amounts = [loan.amountU ? `借 ${loan.amountU} U` : "", loan.dueU ? `应还 ${loan.dueU} U` : ""]
+    .filter((s) => s !== "")
+    .join("，");
+  const head = loan.loanId ? `loan_id ${loan.loanId}` : "有 1 笔在借";
+  return `${head}${amounts ? `（${amounts}）` : ""}${loanState(loan, now)}`;
 }
 
 function loanState(loan: OpenLoan, now: number): string {
-  if (now <= loan.dueAt) return `将于 ${formatUtc(loan.dueAt)} 到期`;
+  if (now <= loan.dueAt) return `将于 ${formatUtc(loan.dueAt)} 到期${qualifyHint(loan, now)}`;
   if (loan.defaultableAt === undefined) {
     return `已逾期（原定 ${formatUtc(loan.dueAt)} 到期），宽限期结束后任何人可将其标记为未按期归还，标记永久有效`;
   }
@@ -57,6 +67,15 @@ function loanState(loan: OpenLoan, now: number): string {
     return `已逾期，宽限期到 ${formatUtc(loan.defaultableAt)}，${MARK_AFTER_GRACE}`;
   }
   return `已逾期且宽限期已于 ${formatUtc(loan.defaultableAt)} 结束，现在任何人都可将其标记为未按期归还，标记永久有效，请尽快还款`;
+}
+
+/** When repaying counts toward the qualified record (only if the backend said). */
+function qualifyHint(loan: OpenLoan, now: number): string {
+  if (loan.qualifiesAfter === undefined) return "";
+  if (loan.qualifiesAfter === null || loan.qualifiesAfter > loan.dueAt) return `；${NEVER_QUALIFIES}`;
+  return now < loan.qualifiesAfter
+    ? `；${formatUtc(loan.qualifiesAfter)} 之后、到期前归还才计入合格还款`
+    : "；现在到到期前归还都计入合格还款";
 }
 
 function aggregateLine(status: LoanStatus, now: number): string {

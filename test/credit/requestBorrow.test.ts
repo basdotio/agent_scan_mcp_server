@@ -1,42 +1,24 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
+import { connect, reject, payload, allText, lastBlock, isError, nowSec, DAY, FORBIDDEN_WORDS } from "./harness.js";
 import {
-  connect,
-  ok,
-  reject,
-  payload,
-  allText,
-  lastBlock,
-  isError,
-  noRecord,
-  recordWithActive,
-  nowSec,
-  tx,
-  DAY,
   ADDR,
-  FORBIDDEN_WORDS,
-} from "./harness.js";
-
-const BORROW = "GET /agent/api/credit/tx/borrow";
-const CHECK = "GET /agent/api/credit/check";
-
-const quote = (overrides: Record<string, unknown> = {}) => {
-  const issued = nowSec();
-  return ok({
-    agent_id: "12345",
-    amount: "5000000000000000000",
-    fee: "23333333333333333",
-    term_days: 14,
-    due_at: issued + 14 * DAY,
-    defaultable_at: issued + 17 * DAY,
-    qualifies: true,
-    to: ADDR.recipient,
-    tx: tx(ADDR.pool, 1000000),
-    ...overrides,
-  });
-};
+  AGENT,
+  DUE,
+  FEE,
+  LOAN,
+  PATH,
+  ROUTE,
+  U5,
+  borrowData,
+  borrowQuote,
+  loanItem,
+  loansPage,
+  noLoans,
+  tx,
+} from "./fixtures.js";
 
 const args = (overrides: Record<string, unknown> = {}) => ({
-  agent_id: "12345",
+  agent_id: AGENT,
   amount: "5",
   term_days: 14,
   to: ADDR.recipient,
@@ -45,97 +27,141 @@ const args = (overrides: Record<string, unknown> = {}) => ({
 
 afterEach(() => vi.unstubAllGlobals());
 
-describe("request_borrow", () => {
-  it("returns the quote and the unsigned borrow tx, amount sent in smallest units", async () => {
-    const { client, calls } = await connect({ [BORROW]: () => quote(), [CHECK]: () => noRecord() });
+type Client = Awaited<ReturnType<typeof connect>>["client"];
+const borrow = (client: Client, a = args()) => client.callTool({ name: "request_borrow", arguments: a });
 
-    const res = await client.callTool({ name: "request_borrow", arguments: args() });
+describe("request_borrow", () => {
+  it("returns the quote and the unsigned borrow transaction, amount sent in smallest units", async () => {
+    const { client, calls } = await connect({ [ROUTE.borrow]: () => borrowQuote(), [ROUTE.loans]: () => noLoans() });
+
+    const res = await borrow(client);
     expect(isError(res)).toBe(false);
-    expect(calls[0].path).toBe("/agent/api/credit/tx/borrow");
-    expect(calls[0].query).toEqual({
-      agent_id: "12345",
-      amount: "5000000000000000000",
-      term_days: "14",
-      to: ADDR.recipient,
-    });
+    expect(calls[0].path).toBe(PATH.borrow);
+    expect(calls[0].query).toEqual({ agent_id: AGENT, amount: U5, term_days: "14", to: ADDR.recipient });
 
     const out = payload(res);
     expect(out.ok).toBe(true);
-    expect(out.quote.amount_u).toBe("5");
-    expect(out.quote.fee_u).toBe("0.023333333333333333");
-    expect(out.quote.qualifies).toBe(true);
-    expect(out.tx).toEqual({ to: ADDR.pool, data: "0xabcdef01", value: "0", gas: "1000000" });
+    expect(out.quote).toMatchObject({
+      principal: U5,
+      principal_u: "5",
+      fee: FEE,
+      fee_u: "0.023333333333333333",
+      due: DUE,
+      due_u: "5.023333333333333333",
+      term_days: 14,
+      counts_toward_qualified: true,
+      recommended_min_term_days: 8,
+      meets_recommendation: true,
+      to: ADDR.recipient,
+    });
+    expect(typeof out.quote.qualifies_after).toBe("number");
+    expect(out.quote).not.toHaveProperty("advice"); // backend English text replaced by our wording
+    expect(out.transaction).toEqual({ chain_id: "56", to: ADDR.pool, data: borrowData(), value: "0", gas: 1000000 });
 
     const text = allText(res);
     expect(text).toContain(ADDR.recipient); // owner must see where the money goes
     expect(text).toContain("提前还也收全额费用");
+    expect(text).toContain("到期应还 5.023333333333333333 U");
+    expect(text).toContain("计入合格还款");
     expect(text).toContain("未按期归还");
+    expect(text).toContain("建议 gas 1000000");
     for (const w of FORBIDDEN_WORDS) expect(text).not.toContain(w);
   });
 
   it("surfaces a business rejection with a friendly message", async () => {
     const { client } = await connect({
-      [BORROW]: () => reject("INSUFFICIENT_CAPACITY"),
-      [CHECK]: () => noRecord(),
+      [ROUTE.borrow]: () => reject("INSUFFICIENT_CAPACITY", { next_step: "fix_request" }),
+      [ROUTE.loans]: () => noLoans(),
     });
-    const res = await client.callTool({ name: "request_borrow", arguments: args() });
+    const res = await borrow(client);
     expect(isError(res)).toBe(false);
     const out = payload(res);
-    expect(out.ok).toBe(false);
-    expect(out.reason).toBe("INSUFFICIENT_CAPACITY");
+    expect(out).toMatchObject({ ok: false, reason: "INSUFFICIENT_CAPACITY", next_step: "fix_request" });
     expect(out.message).toContain("可借额度");
   });
 
+  it.each([
+    ["NO_LINE", "没有 BAS Credit 金库额度"],
+    ["OWNER_CHANGED", "转手"],
+    ["LINE_FROZEN", "冻结"],
+    ["BOND_MISSING", "押金"],
+  ])("explains %s", async (reason, text) => {
+    const { client } = await connect({ [ROUTE.borrow]: () => reject(reason), [ROUTE.loans]: () => noLoans() });
+    expect(payload(await borrow(client)).message).toContain(text);
+  });
+
   it("an unknown reason code still yields a safe, generic message", async () => {
-    const { client } = await connect({
-      [BORROW]: () => reject("SOMETHING_NEW"),
-      [CHECK]: () => noRecord(),
-    });
-    const res = await client.callTool({ name: "request_borrow", arguments: args() });
-    const out = payload(res);
+    const { client } = await connect({ [ROUTE.borrow]: () => reject("SOMETHING_NEW"), [ROUTE.loans]: () => noLoans() });
+    const out = payload(await borrow(client));
     expect(out.reason).toBe("SOMETHING_NEW");
     expect(out.message).toContain("SOMETHING_NEW");
   });
 
-  it("advises at least 8 days when the term is short", async () => {
+  it("uses the quote's own fields for term advice (short term never counts)", async () => {
     const { client } = await connect({
-      [BORROW]: () => quote({ term_days: 3, qualifies: false }),
-      [CHECK]: () => noRecord(),
+      [ROUTE.borrow]: () =>
+        borrowQuote(
+          { term_days: 3, term_seconds: 3 * DAY, counts_toward_qualified: false, qualifies_after: null, meets_recommendation: false },
+          { term: 3 * DAY },
+        ),
+      [ROUTE.loans]: () => noLoans(),
     });
-    const res = await client.callTool({ name: "request_borrow", arguments: args({ term_days: 3 }) });
-    expect(allText(res)).toContain("至少 8 天");
+    const res = await borrow(client, args({ term_days: 3 }));
+    expect(isError(res)).toBe(false);
+    const text = allText(res);
+    expect(text).toContain("不会计入合格还款");
+    expect(text).toContain("建议期限至少 8 天");
+    expect(payload(res).quote).not.toHaveProperty("qualifies_after");
+  });
+
+  it("treats a qualifies_after later than the due time as never counting", async () => {
+    const { client } = await connect({
+      [ROUTE.borrow]: () => borrowQuote({ qualifies_after: nowSec() + 30 * DAY }),
+      [ROUTE.loans]: () => noLoans(),
+    });
+    const out = payload(await borrow(client));
+    expect(out.quote.counts_toward_qualified).toBe(false);
+    expect(out.instructions.join("\n")).toContain("不会计入合格还款");
   });
 
   it("reminds about other active borrowings at the end", async () => {
     const { client } = await connect({
-      [BORROW]: () => quote(),
-      [CHECK]: () => recordWithActive(nowSec() + 4 * DAY),
+      [ROUTE.borrow]: () => borrowQuote(),
+      [ROUTE.loans]: () => loansPage([loanItem()]),
     });
-    const res = await client.callTool({ name: "request_borrow", arguments: args() });
-    expect(lastBlock(res)).toContain("有 1 笔在借（5 U），将于");
+    expect(lastBlock(await borrow(client))).toContain(`loan_id ${LOAN}（借 5 U，应还 5.023333333333333333 U）将于`);
   });
 
-  it("refuses a quote whose amount or recipient differs from the request", async () => {
-    const { client } = await connect({
-      [BORROW]: () => quote({ to: "0x9999999999999999999999999999999999999999" }),
-      [CHECK]: () => noRecord(),
+  describe("refuses a quote that does not match the request", () => {
+    const cases: Array<[string, () => unknown]> = [
+      ["agent_id echo", () => borrowQuote({ agent_id: "999" })],
+      ["principal echo", () => borrowQuote({ principal: "25000000000000000000" })],
+      ["term_days echo", () => borrowQuote({ term_days: 30 })],
+      ["due != principal + fee", () => borrowQuote({ due: "6000000000000000000" })],
+      ["recipient in calldata", () => borrowQuote({}, { to: "0x9999999999999999999999999999999999999999" })],
+      ["amount in calldata", () => borrowQuote({}, { amount: "25000000000000000000" })],
+      ["agentId in calldata", () => borrowQuote({}, { agentId: "999" })],
+      ["term in calldata", () => borrowQuote({}, { term: 30 * DAY })],
+      ["maxFee in calldata", () => borrowQuote({}, { maxFee: "500000000000000000" })],
+      ["not a borrow call", () => borrowQuote({ transaction: tx(ADDR.pool, "0xdeadbeef", 1000000) })],
+    ];
+    it.each(cases)("%s", async (_name, route) => {
+      const { client } = await connect({ [ROUTE.borrow]: route, [ROUTE.loans]: () => noLoans() });
+      const res = await borrow(client);
+      expect(isError(res)).toBe(true);
+      expect(allText(res)).toContain("不一致");
     });
-    const res = await client.callTool({ name: "request_borrow", arguments: args() });
-    expect(isError(res)).toBe(true);
-
-    const { client: c2 } = await connect({
-      [BORROW]: () => quote({ amount: "25000000000000000000" }),
-      [CHECK]: () => noRecord(),
-    });
-    expect(isError(await c2.callTool({ name: "request_borrow", arguments: args() }))).toBe(true);
   });
 
-  it("refuses a tx that would send BNB (value must be 0)", async () => {
-    const { client } = await connect({
-      [BORROW]: () => quote({ tx: { ...tx(ADDR.pool, 1000000), value: "1" } }),
-      [CHECK]: () => noRecord(),
-    });
-    expect(isError(await client.callTool({ name: "request_borrow", arguments: args() }))).toBe(true);
+  it("refuses a transaction that would send BNB, or has no gas, or is for another chain", async () => {
+    const bad = [{ value: "1" }, { gas: undefined }, { chain_id: "1" }, { chain_id: 56 }];
+    for (const patch of bad) {
+      const { client } = await connect({
+        [ROUTE.borrow]: () => borrowQuote({ transaction: { ...tx(ADDR.pool, borrowData(), 1000000), ...patch } }),
+        [ROUTE.loans]: () => noLoans(),
+      });
+      expect(isError(await borrow(client))).toBe(true);
+    }
   });
 
   it("validates inputs before calling the backend", async () => {
@@ -147,10 +173,8 @@ describe("request_borrow", () => {
       args({ amount: "0.0000000000000000001" }), // more than 18 decimals
       args({ term_days: 0 }),
     ];
-    for (const a of bad) {
-      await expect(client.callTool({ name: "request_borrow", arguments: a })).rejects.toThrow();
-    }
-    const zero = await client.callTool({ name: "request_borrow", arguments: args({ amount: "0" }) });
+    for (const a of bad) await expect(borrow(client, a)).rejects.toThrow();
+    const zero = await borrow(client, args({ amount: "0" }));
     expect(isError(zero)).toBe(true);
     expect(calls).toHaveLength(0);
   });

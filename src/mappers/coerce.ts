@@ -27,3 +27,13 @@ export function optStr(v: unknown): string | undefined {
 export function numOrNull(v: unknown): number | null {
   return v === null || v === undefined ? null : num(v);
 }
+
+/** A plain JSON object (not null, not an array). */
+export function isRaw(v: unknown): v is Raw {
+  return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+
+/** The object itself, or an empty one when the backend sent something else. */
+export function asRaw(v: unknown): Raw {
+  return isRaw(v) ? v : {};
+}
