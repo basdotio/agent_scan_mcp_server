@@ -14,7 +14,8 @@ const CREDIT_ENV = {
 
 function env(vars: Record<string, string | undefined>): void {
   vi.stubEnv("AGENT_SCAN_API_BASE", "http://backend.test");
-  for (const name of [...Object.keys(CREDIT_ENV), "AGENT_SCAN_CREDIT_RECORD_LOAN_LOOKUPS"]) vi.stubEnv(name, "");
+  const optional = ["AGENT_SCAN_CREDIT_RECORD_LOAN_LOOKUPS", "AGENT_SCAN_CREDIT_MAX_PRINCIPAL", "AGENT_SCAN_CREDIT_MAX_FEE_BPS"];
+  for (const name of [...Object.keys(CREDIT_ENV), ...optional]) vi.stubEnv(name, "");
   for (const [name, value] of Object.entries(vars)) vi.stubEnv(name, value ?? "");
 }
 
@@ -41,6 +42,23 @@ describe("loadConfig: BAS Credit deployment", () => {
       rootId: "1",
       bondAmount: "5000000000000000000",
     });
+  });
+
+  it("repay caps: max principal default 25 U, max fee default 500 bps (5%), both configurable", () => {
+    env(CREDIT_ENV);
+    expect(loadConfig().credit).toMatchObject({ maxPrincipal: "25000000000000000000", maxFeeBps: 500 });
+    vi.stubEnv("AGENT_SCAN_CREDIT_MAX_PRINCIPAL", "100000000000000000000");
+    vi.stubEnv("AGENT_SCAN_CREDIT_MAX_FEE_BPS", "200");
+    expect(loadConfig().credit).toMatchObject({ maxPrincipal: "100000000000000000000", maxFeeBps: 200 });
+    for (const bad of ["0", "25.5", "25e18", "many"]) {
+      vi.stubEnv("AGENT_SCAN_CREDIT_MAX_PRINCIPAL", bad);
+      expect(() => loadConfig(), bad).toThrow(/AGENT_SCAN_CREDIT_MAX_PRINCIPAL/);
+    }
+    vi.stubEnv("AGENT_SCAN_CREDIT_MAX_PRINCIPAL", "");
+    for (const bad of ["10001", "-1", "five"]) {
+      vi.stubEnv("AGENT_SCAN_CREDIT_MAX_FEE_BPS", bad);
+      expect(() => loadConfig(), bad).toThrow(/AGENT_SCAN_CREDIT_MAX_FEE_BPS/);
+    }
   });
 
   it("the bond amount is the seventh required setting", () => {

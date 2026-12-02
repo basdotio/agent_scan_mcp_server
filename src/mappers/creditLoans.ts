@@ -42,13 +42,15 @@ function toOpenLoan(item: Raw): OpenLoan[] {
   const dueAt = optTimestamp(item.due_at);
   if (loanId === undefined || dueAt === undefined) return [];
   const principal = toUnitString(item.principal);
+  const fee = toUnitString(item.fee);
   const due = sumUnits(item.principal, item.fee);
   const defaultableAt = optTimestamp(item.defaultable_at);
   const qualifiesAfter = qualifyTime(item.qualifies_after, dueAt);
   return [
     {
       loanId,
-      ...(principal ? { amountU: formatU(principal) } : {}),
+      ...(principal ? { principal, amountU: formatU(principal) } : {}),
+      ...(fee ? { fee } : {}),
       ...(due ? { due, dueU: formatU(due) } : {}),
       dueAt,
       ...(defaultableAt !== undefined ? { defaultableAt } : {}),

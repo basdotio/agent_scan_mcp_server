@@ -28,6 +28,8 @@
 | `AGENT_SCAN_CREDIT_ROOT_ID` | 金库的 ERC-8004 root 编号：同意书的 `sponsorId` | 无 |
 | `AGENT_SCAN_CREDIT_BOND_AMOUNT` | 押金金额，$U 最小单位的十进制整数（InviteBond 的 `amount()`，不可变，等于首档 5 U = `5000000000000000000`）：押金 `approve` 的金额必须正好是它 | 无 |
 | `AGENT_SCAN_CREDIT_RECORD_LOAN_LOOKUPS` | `credit_record` 每次最多为几个有在借的 agent 拉 `loans`（`0..20`） | `5` |
+| `AGENT_SCAN_CREDIT_MAX_PRINCIPAL` | `request_repay`：单笔本金上限，$U 最小单位整数 | `25000000000000000000`（25 U，最高档） |
+| `AGENT_SCAN_CREDIT_MAX_FEE_BPS` | `request_repay`：费用上限，占本金的基点（`0..10000`） | `500`（5%；部署参数是每 30 天 1%、期限最长 30 天） |
 
 - 七个部署变量（链 ID、四个合约地址、root、押金金额）**全设或全不设**。全不设：服务照常启动（7 个查询工具不受影响），5 个信用工具对任何调用都返回"BAS Credit 工具未配置"的错误，不请求后端、不返回任何交易或同意书（fail closed），启动日志告警。只设了一部分、链 ID 不是 56/97、地址不是非零 20 字节、混合大小写但 EIP-55 校验和不对、四个合约地址有重复、root 编号不是正整数、押金金额不是正的最小单位整数（`5.0`、`5e18` 都不行）：启动直接失败并指出是哪个变量。
 - 地址统一按小写比较。EIP-712 的 `name` / `version` 用合约常量：资金池 `"BAS Credit"` / `"1"`（同意书的域）；金库 `"BAS Credit Treasury"` / `"1"` 只用于后端签的邀请，owner 不签，本服务不涉及。
@@ -55,7 +57,7 @@
 ### 金额与 calldata 核对
 
 - `request_borrow`：回显的 `agent_id`、`principal`、`term_days`（以及 `term_seconds`）等于请求；`due == principal + fee`；`pool.borrow(agentId, amount, term, to, maxFee)` 的 `agentId`、`amount`、`term == term_days × 86400`、`to`（报价不回显收款地址，只能从 calldata 核对）与请求一致，`maxFee == fee`。
-- `request_repay`：回显的 `loan_id` 等于请求；正好两笔；`approve(spender, amount)` 的 `amount == due`；`repay(loanId, expectedAgentId, maxDue)` 的 `loanId` 是本笔、`expectedAgentId` 是回显的 `agent_id`、`maxDue == due`。**`due` 还要等于该 agent 在借列表（`loans?status=active`）里这一笔的 本金 + 费用**；列表取不到、列表里没有这一笔（刚借出、索引还没同步）或缺本金 / 费用时，不返回交易并说明原因。
+- `request_repay`：回显的 `loan_id` 等于请求；正好两笔；`approve(spender, amount)` 的 `amount == due`；`repay(loanId, expectedAgentId, maxDue)` 的 `loanId` 是本笔、`expectedAgentId` 是回显的 `agent_id`、`maxDue == due`。**`due` 还要等于该 agent 在借列表（`loans?status=active`）里这一笔的 本金 + 费用**；列表取不到、列表里没有这一笔（刚借出、索引还没同步）或缺本金 / 费用时，不返回交易并说明原因。列表里的本金不得超过 `AGENT_SCAN_CREDIT_MAX_PRINCIPAL`、费用不得超过本金的 `AGENT_SCAN_CREDIT_MAX_FEE_BPS`，超出时同样不返回交易并说明上限——报价与列表一致地给出离谱金额（如 2^256 - 1）也会被拒。池子的费率或最长期限若经治理调高，需同步调高这两个上限。
 - 缴押金：`approve` 的金额必须正好等于配置的 `AGENT_SCAN_CREDIT_BOND_AMOUNT`，不看后端的 `tier.amount`（line 的 `NEED_BOND` 根本不带 `tier`）。`deposit(agentId)` 是本 agent。
 - `request_line`（成功与带交易的 `INVITE_PENDING`）：`firstLine` 的 `id` 是本 agent，内嵌的同意书与本次提交的逐字段相同、`sponsorId` 是 root、`maxPremiumBps == 0`；展示给 owner 的邀请金额、是否押金、过期时间取自 calldata，并要求与后端 `invite` 一致。
 - `amount_usd`（档位、邀请、`credit_record` 的额度与未按期归还记录）必须正好等于旁边的金额（邀请按 calldata 里的金额；1 U 按 1 美元，`"5.0"` 与 `"5"` 等价），不一致整个结果不返回；没有可比的金额时丢弃 `amount_usd`。

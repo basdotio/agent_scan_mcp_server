@@ -52,10 +52,35 @@ export interface CreditSettings {
    * list fetched (address / name lookups return up to 20 agents).
    */
   recordLoanLookups: number;
+  /**
+   * request_repay: the largest principal (in $U smallest units) of a loan we
+   * hand out repay transactions for. Independent of the backend: a quote and
+   * a loans list that agree on an absurd amount are still refused.
+   */
+  maxPrincipal: string;
+  /** request_repay: the largest fee, in basis points of the principal (500 = 5%). */
+  maxFeeBps: number;
 }
 
 /** `check` returns at most 20 agents for an address / name lookup. */
 const MAX_RECORD_LOAN_LOOKUPS = 20;
+/** 25 U: the top tier, so no single loan can be larger. */
+const DEFAULT_MAX_PRINCIPAL = "25000000000000000000";
+/** 5%: the deployed pool charges 1% per 30 days (feeBps 100) with a 30-day maximum term, so 5x headroom. */
+const DEFAULT_MAX_FEE_BPS = 500;
+const BPS = 10_000;
+
+/** A positive integer amount in $U smallest units (a decimal string, never U or exponent form). */
+function readUnits(name: string, fallback: string): string {
+  const raw = (process.env[name] ?? "").trim();
+  if (raw === "") return fallback;
+  if (!/^[1-9]\d{0,77}$/.test(raw)) {
+    throw new Error(
+      `invalid ${name}: expected a positive integer in $U smallest units (25 U = ${DEFAULT_MAX_PRINCIPAL}), got "${raw}"`,
+    );
+  }
+  return raw;
+}
 
 function readInt(name: string, fallback: number, min = 1, max = Number.MAX_SAFE_INTEGER): number {
   const raw = process.env[name];
@@ -170,6 +195,8 @@ export function loadConfig(): Config {
     credit: {
       deployment: loadCreditDeployment(),
       recordLoanLookups: readInt("AGENT_SCAN_CREDIT_RECORD_LOAN_LOOKUPS", 5, 0, MAX_RECORD_LOAN_LOOKUPS),
+      maxPrincipal: readUnits("AGENT_SCAN_CREDIT_MAX_PRINCIPAL", DEFAULT_MAX_PRINCIPAL),
+      maxFeeBps: readInt("AGENT_SCAN_CREDIT_MAX_FEE_BPS", DEFAULT_MAX_FEE_BPS, 0, BPS),
     },
   };
 }

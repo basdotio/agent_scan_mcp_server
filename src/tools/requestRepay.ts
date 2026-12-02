@@ -48,8 +48,9 @@ export function registerRequestRepay(server: McpServer, client: BackendClient): 
       // The active list is both the reminder source and the independent bound on the amount due;
       // check says whether this repay ends a frozen line / settles a marked agent (gas floor).
       const [loans, releases] = await Promise.all([fetchActiveLoans(client, agentId), repayReleases(client, agentId)]);
+      const { maxPrincipal, maxFeeBps } = client.credit;
       return withReminders(
-        () => toRepayQuote(data, loan_id, nowSeconds(), dep, loans, releases),
+        () => toRepayQuote(data, loan_id, { now: nowSeconds(), dep, loans, releases, caps: { maxPrincipal, maxFeeBps } }),
         async () => remindersFromLoans(loans),
       );
     },

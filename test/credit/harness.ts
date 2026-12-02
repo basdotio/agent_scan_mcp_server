@@ -33,7 +33,12 @@ export const TEST_DEPLOYMENT: CreditDeployment = {
   bondAmount: "5000000000000000000",
 };
 
-export const TEST_CREDIT: CreditSettings = { deployment: TEST_DEPLOYMENT, recordLoanLookups: 5 };
+export const TEST_CREDIT: CreditSettings = {
+  deployment: TEST_DEPLOYMENT,
+  recordLoanLookups: 5,
+  maxPrincipal: "25000000000000000000",
+  maxFeeBps: 500,
+};
 
 export interface RecordedCall {
   method: string;

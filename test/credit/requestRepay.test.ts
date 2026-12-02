@@ -133,12 +133,55 @@ describe("request_repay", () => {
     });
 
     it("refuses a due sent as a JSON number (L5)", async () => {
-      const item = loanItem({ principal: "900", fee: "100" });
-      const route = (due: unknown) => () => repayQuote({ due }, { approveAmount: "1000", maxDue: "1000" });
-      for (const [due, refused] of [[1000, true], ["1000", false]] as const) {
+      const item = loanItem({ principal: "10000", fee: "100" }); // 1% fee: within the caps
+      const route = (due: unknown) => () => repayQuote({ due }, { approveAmount: "10100", maxDue: "10100" });
+      for (const [due, refused] of [[10100, true], ["10100", false]] as const) {
         const { client } = await connect({ [ROUTE.repay]: route(due), [ROUTE.loans]: () => loansPage([item]) });
         expect(isError(await repay(client)), String(typeof due)).toBe(refused);
       }
+    });
+
+    describe("independent caps: principal and fee ratio (M6)", () => {
+      const U = 10n ** 18n;
+      /** A quote and loans entry that agree with each other, for any principal / fee. */
+      const consistent = (principal: bigint, fee: bigint) => {
+        const due = (principal + fee).toString();
+        return {
+          [ROUTE.repay]: () => repayQuote({ due }, { approveAmount: due, maxDue: due }),
+          [ROUTE.loans]: () => loansPage([loanItem({ principal: principal.toString(), fee: fee.toString() })]),
+        };
+      };
+      const run = async (principal: bigint, fee: bigint, credit = {}) => {
+        const { client } = await connect(consistent(principal, fee), credit);
+        return repay(client);
+      };
+
+      it("refuses an absurd amount even when quote and list agree (2^256 - 1)", async () => {
+        const res = await run(2n ** 256n - 2n, 1n);
+        expect(isError(res)).toBe(true);
+        expect(allText(res)).toContain("上限");
+      });
+
+      it("principal: at most 25 U by default", async () => {
+        expect(isError(await run(25n * U, U / 100n))).toBe(false);
+        const over = await run(25n * U + 1n, 0n);
+        expect(isError(over)).toBe(true);
+        expect(allText(over)).toContain("25 U");
+      });
+
+      it("fee: at most 5% of the principal by default", async () => {
+        expect(isError(await run(5n * U, (5n * U * 5n) / 100n))).toBe(false);
+        const over = await run(5n * U, (5n * U * 5n) / 100n + 1n);
+        expect(isError(over)).toBe(true);
+        expect(allText(over)).toContain("5%");
+      });
+
+      it("both caps are configurable", async () => {
+        const res = await run(5n * U, U / 100n, { maxPrincipal: (4n * U).toString() });
+        expect(isError(res)).toBe(true);
+        expect(allText(res)).toContain("4 U");
+        expect(isError(await run(5n * U, U / 100n, { maxFeeBps: 10 }))).toBe(true); // 0.2% > 0.1%
+      });
     });
 
     it("an empty active list is not a confirmation either", async () => {

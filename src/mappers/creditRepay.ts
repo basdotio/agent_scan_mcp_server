@@ -12,10 +12,13 @@
  * the second is sent to the configured pool and is pool.repay(loanId, agentId,
  * due) for this loan and the echoed agent.
  *
- * The amount due has an independent bound (M6): it must equal principal + fee
+ * The amount due has independent bounds (M6): it must equal principal + fee
  * of this loan in the agent's active list (`GET /credit/loans`, indexed from
- * chain events), so approve amount == due == maxDue == listed principal + fee.
- * Without that list entry no transaction is returned.
+ * chain events), so approve amount == due == maxDue == listed principal + fee;
+ * and that principal and fee must be within this service's own caps
+ * (AGENT_SCAN_CREDIT_MAX_PRINCIPAL, AGENT_SCAN_CREDIT_MAX_FEE_BPS), so a quote
+ * and a list that agree on an absurd amount are still refused. Without the
+ * list entry no transaction is returned.
  *
  * Gas: when the line is frozen or the agent is marked (`releases`), the repay
  * notifies the treasury hook and its gas limit must be at least
@@ -60,8 +63,30 @@ export function repayAgentId(data: Raw): string {
 const unverified = (why: string): string =>
   `${why}，无法独立核对应还金额（本金加费用），为安全起见没有返回还款交易。请稍后重试；如果持续出现请联系我们。`;
 
-/** principal + fee of this loan in the agent's active list; refuses when it is not there. */
-function listedDue(loans: ActiveLoans | undefined, loanId: string, agentId: string): string {
+/** The service's own ceiling on what a repay may approve (CreditSettings). */
+export interface RepayCaps {
+  /** Largest principal, smallest units. */
+  maxPrincipal: string;
+  /** Largest fee in basis points of the principal. */
+  maxFeeBps: number;
+}
+
+const BPS = 10_000n;
+
+function requireWithinCaps(loanId: string, principal: string, fee: string, caps: RepayCaps): void {
+  const p = BigInt(principal);
+  const overPrincipal = p > BigInt(caps.maxPrincipal);
+  const overFee = BigInt(fee) * BPS > p * BigInt(caps.maxFeeBps);
+  if (!overPrincipal && !overFee) return;
+  throw new CreditUpstreamError(
+    `这笔借款的本金或费用超出本服务允许的上限（单笔本金至多 ${formatU(caps.maxPrincipal)} U，` +
+      `费用至多本金的 ${caps.maxFeeBps / 100}%），为安全起见没有返回还款交易。请联系我们核实。`,
+    `repay ${loanId}: principal ${principal} fee ${fee} over caps ${caps.maxPrincipal} / ${caps.maxFeeBps} bps`,
+  );
+}
+
+/** principal + fee of this loan in the agent's active list, within the caps; refuses otherwise. */
+function listedDue(loans: ActiveLoans | undefined, loanId: string, agentId: string, caps: RepayCaps): string {
   if (loans === undefined) {
     throw new CreditUpstreamError(unverified("暂时取不到该 agent 的在借列表"), `repay ${loanId}: loans list unavailable`);
   }
@@ -72,21 +97,29 @@ function listedDue(loans: ActiveLoans | undefined, loanId: string, agentId: stri
       `repay ${loanId}: not in agent ${agentId}'s active list`,
     );
   }
+  const principal = requirePresent("listed principal", loan.principal);
+  const fee = requirePresent("listed fee", loan.fee);
+  requireWithinCaps(loanId, principal, fee, caps);
   return requirePresent("listed principal + fee", loan.due);
 }
 
-export function toRepayQuote(
-  data: Raw,
-  loanId: string,
-  now: number,
-  dep: CreditDeployment,
-  loans: ActiveLoans | undefined,
-  releases: boolean | undefined,
-) {
+/** What toRepayQuote checks the quote against besides the request. */
+export interface RepayContext {
+  now: number;
+  dep: CreditDeployment;
+  /** The agent's active list; undefined when it could not be fetched. */
+  loans: ActiveLoans | undefined;
+  /** Repaying ends a frozen line / settles a marked agent; undefined = unknown. */
+  releases: boolean | undefined;
+  caps: RepayCaps;
+}
+
+export function toRepayQuote(data: Raw, loanId: string, ctx: RepayContext) {
+  const { now, dep, loans, releases, caps } = ctx;
   requireSame("loan_id", optUintId(data.loan_id), loanId);
   const agentId = repayAgentId(data);
   const due = requirePresent("due", toUnitString(data.due));
-  requireSame("due vs listed principal + fee", due, listedDue(loans, loanId, agentId));
+  requireSame("due vs listed principal + fee", due, listedDue(loans, loanId, agentId, caps));
   const transactions = toPendingTxList(data.transactions, dep.chainId, [
     { what: "repay approve", to: dep.asset },
     { what: "repay", to: dep.pool },
