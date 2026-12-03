@@ -59,6 +59,25 @@ describe("credit_record", () => {
     expect(tail).toContain("request_repay");
   });
 
+  it("keeps raise_progress.seconds_needed, so a wait under a day is not only '1 day'", async () => {
+    const progress = { next_line_usd: "25", qualified_needed: 1, days_needed: 1, seconds_needed: 3600, blocked_by_late: false };
+    const record = async (raise: Record<string, unknown>) => {
+      const { client } = await connect({
+        [ROUTE.check]: () => checkRecord({ raise_progress: raise }),
+        [ROUTE.loans]: () => loansPage([]),
+      });
+      return payload(await client.callTool({ name: "credit_record", arguments: { agent_id: AGENT } })).records[0];
+    };
+
+    expect((await record(progress)).raise_progress).toEqual(progress);
+    expect((await record({ ...progress, days_needed: 0, seconds_needed: 0 })).raise_progress.seconds_needed).toBe(0);
+    // an older backend without the field: days_needed alone, no invented seconds
+    const { seconds_needed: _omit, ...withoutSeconds } = progress;
+    const old = (await record(withoutSeconds)).raise_progress;
+    expect(old).toEqual(withoutSeconds);
+    expect(old).not.toHaveProperty("seconds_needed");
+  });
+
   it("explains an overdue borrowing with the grace deadline from the loans list", async () => {
     const dueAt = nowSec() - DAY;
     const { client } = await connect({

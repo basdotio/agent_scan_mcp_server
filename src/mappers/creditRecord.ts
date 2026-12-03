@@ -103,6 +103,9 @@ function toRaiseProgress(raw: unknown) {
     next_line_usd: optDecimal(raw.next_line_usd),
     qualified_needed: optCount(raw.qualified_needed),
     days_needed: optCount(raw.days_needed),
+    // Seconds still on record, rounded up by the backend: a wait under a day (a 1-hour
+    // testnet seasoning) would otherwise only read as days_needed: 1. Absent when not sent.
+    seconds_needed: optCount(raw.seconds_needed),
     blocked_by_late: optBool(raw.blocked_by_late),
   });
 }

@@ -380,7 +380,7 @@ export const recordData = (overrides: Record<string, unknown> = {}) => ({
     next_due_at: nowSec() + 5 * DAY,
     past_due: false,
   },
-  raise_progress: { next_line_usd: "25", qualified_needed: 1, days_needed: 0, blocked_by_late: false },
+  raise_progress: { next_line_usd: "25", qualified_needed: 1, days_needed: 0, seconds_needed: 0, blocked_by_late: false },
   defaulted: false,
   owner_defaulted: false,
   score_onchain: 113,
