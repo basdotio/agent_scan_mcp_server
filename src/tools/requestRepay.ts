@@ -2,6 +2,7 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { BackendClient } from "../backend/client.js";
 import { Endpoints } from "../backend/endpoints.js";
 import { remindersFromLoans } from "../credit/agentReminders.js";
+import { capsOf } from "../credit/caps.js";
 import { requireDeployment } from "../credit/deployment.js";
 import { nowSeconds } from "../credit/format.js";
 import { repayReleases } from "../credit/lineState.js";
@@ -48,9 +49,8 @@ export function registerRequestRepay(server: McpServer, client: BackendClient): 
       // The active list is both the reminder source and the independent bound on the amount due;
       // check says whether this repay ends a frozen line / settles a marked agent (gas floor).
       const [loans, releases] = await Promise.all([fetchActiveLoans(client, agentId), repayReleases(client, agentId)]);
-      const { maxPrincipal, maxFeeBps } = client.credit;
       return withReminders(
-        () => toRepayQuote(data, loan_id, { now: nowSeconds(), dep, loans, releases, caps: { maxPrincipal, maxFeeBps } }),
+        () => toRepayQuote(data, loan_id, { now: nowSeconds(), dep, loans, releases, caps: capsOf(client.credit) }),
         async () => remindersFromLoans(loans),
       );
     },

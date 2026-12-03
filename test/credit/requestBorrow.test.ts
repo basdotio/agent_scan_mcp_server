@@ -184,22 +184,88 @@ describe("request_borrow", () => {
   });
 
   it("refuses backend amounts sent as JSON numbers (L5)", async () => {
-    const small = { principal: "5000", fee: 1000, due: "6000" };
+    // fee 2% of the amount: within the default fee cap, so only the JSON numbers are at issue
+    const small = { principal: "5000", fee: 100, due: "5100" };
     const { client } = await connect({
-      [ROUTE.borrow]: () => borrowQuote(small, { amount: "5000", maxFee: "1000" }),
+      [ROUTE.borrow]: () => borrowQuote(small, { amount: "5000", maxFee: "100" }),
       [ROUTE.loans]: () => noLoans(),
     });
     expect(isError(await borrow(client, args({ amount: "0.000000000000005" })))).toBe(true);
     const { client: c2 } = await connect({
-      [ROUTE.borrow]: () => borrowQuote({ ...small, fee: "1000", due: 6000 }, { amount: "5000", maxFee: "1000" }),
+      [ROUTE.borrow]: () => borrowQuote({ ...small, fee: "100", due: 5100 }, { amount: "5000", maxFee: "100" }),
       [ROUTE.loans]: () => noLoans(),
     });
     expect(isError(await borrow(c2, args({ amount: "0.000000000000005" })))).toBe(true);
     const { client: c3 } = await connect({
-      [ROUTE.borrow]: () => borrowQuote({ ...small, fee: "1000" }, { amount: "5000", maxFee: "1000" }),
+      [ROUTE.borrow]: () => borrowQuote({ ...small, fee: "100" }, { amount: "5000", maxFee: "100" }),
       [ROUTE.loans]: () => noLoans(),
     });
     expect(isError(await borrow(c3, args({ amount: "0.000000000000005" })))).toBe(false);
+  });
+
+  describe("independent caps: amount and maxFee ratio (M6)", () => {
+    const U = 10n ** 18n;
+    const TERM = 30;
+    /** A quote whose echo, due and borrow calldata all agree with each other, for any amount / fee. */
+    const consistent = (amount: bigint, fee: bigint) => {
+      const [p, f] = [amount.toString(), fee.toString()];
+      return {
+        [ROUTE.borrow]: () =>
+          borrowQuote(
+            { principal: p, fee: f, due: (amount + fee).toString(), term_days: TERM, term_seconds: TERM * DAY },
+            { amount: p, maxFee: f, term: TERM * DAY },
+          ),
+        [ROUTE.loans]: () => noLoans(),
+      };
+    };
+    const run = async (amountU: string, amount: bigint, fee: bigint, credit = {}) => {
+      const { client, calls } = await connect(consistent(amount, fee), credit);
+      const res = await borrow(client, args({ amount: amountU, term_days: TERM }));
+      return { res, calls };
+    };
+
+    it("maxFee: at most 5% of the amount by default", async () => {
+      const atCap = (5n * U * 5n) / 100n;
+      expect(isError((await run("5", 5n * U, atCap)).res)).toBe(false);
+      const { res } = await run("5", 5n * U, atCap + 1n);
+      expect(isError(res)).toBe(true);
+      const text = allText(res);
+      expect(text).toContain("maxFee");
+      expect(text).toContain("5%");
+      expect(text).toContain("上限");
+      expect(text).toContain("没有返回借款交易");
+    });
+
+    it("refuses an absurd maxFee even when quote, due and calldata agree (2^255)", async () => {
+      const { res } = await run("5", 5n * U, 2n ** 255n);
+      expect(isError(res)).toBe(true);
+      expect(allText(res)).toContain("上限");
+    });
+
+    it("the fee cap follows AGENT_SCAN_CREDIT_MAX_FEE_BPS", async () => {
+      // the default quote: 5 U for 14 days, fee 0.02333... U = 0.4667% of the amount
+      const quote = { [ROUTE.borrow]: () => borrowQuote(), [ROUTE.loans]: () => noLoans() };
+      const at = async (maxFeeBps: number) => borrow((await connect(quote, { maxFeeBps })).client);
+      const over = await at(46);
+      expect(isError(over)).toBe(true);
+      expect(allText(over)).toContain("0.46%");
+      expect(isError(await at(47))).toBe(false);
+    });
+
+    it("amount: at most 25 U by default, refused before calling the backend", async () => {
+      expect(isError((await run("25", 25n * U, U / 4n)).res)).toBe(false);
+      const { res, calls } = await run("25.000000000000000001", 25n * U + 1n, 0n);
+      expect(isError(res)).toBe(true);
+      expect(allText(res)).toContain("25 U");
+      expect(calls).toHaveLength(0);
+    });
+
+    it("the amount cap follows AGENT_SCAN_CREDIT_MAX_PRINCIPAL", async () => {
+      const { res, calls } = await run("5", 5n * U, U / 100n, { maxPrincipal: (4n * U).toString() });
+      expect(isError(res)).toBe(true);
+      expect(allText(res)).toContain("4 U");
+      expect(calls).toHaveLength(0);
+    });
   });
 
   it("refuses a borrow gas limit below 900,000 (HookStarved below ~875,244) (L5)", async () => {

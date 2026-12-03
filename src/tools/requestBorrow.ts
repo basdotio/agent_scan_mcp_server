@@ -4,6 +4,7 @@ import { Endpoints } from "../backend/endpoints.js";
 import { AgentId } from "../schemas.js";
 import { agentReminders } from "../credit/agentReminders.js";
 import { parseUAmount } from "../credit/amount.js";
+import { capsOf, overPrincipalCap, principalCapText } from "../credit/caps.js";
 import { requireDeployment } from "../credit/deployment.js";
 import { CreditInputError } from "../credit/errors.js";
 import { rejectionPayload, withReminders } from "../credit/result.js";
@@ -49,8 +50,14 @@ export function registerRequestBorrow(server: McpServer, client: BackendClient):
     },
     async ({ agent_id, amount, term_days, to }) => {
       const dep = requireDeployment(client.credit.deployment);
+      const caps = capsOf(client.credit);
       const units = parseUAmount(amount);
       if (units <= 0n) throw new CreditInputError("借款金额必须大于 0。");
+      if (overPrincipalCap(units, caps)) {
+        throw new CreditInputError(
+          `单笔借款至多 ${principalCapText(caps)}（本服务独立于后端设置的上限），没有发起报价。请调小金额。`,
+        );
+      }
       const request = { agentId: agent_id, amount: units.toString(), termDays: term_days, to };
 
       return withReminders(
@@ -61,7 +68,7 @@ export function registerRequestBorrow(server: McpServer, client: BackendClient):
             term_days,
             to,
           });
-          return res.ok ? toBorrowQuote(asRaw(res.data), request, dep) : rejectionPayload(res.reason, res.data);
+          return res.ok ? toBorrowQuote(asRaw(res.data), request, dep, caps) : rejectionPayload(res.reason, res.data);
         },
         () => agentReminders(client, agent_id),
       );

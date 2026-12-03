@@ -53,12 +53,16 @@ export interface CreditSettings {
    */
   recordLoanLookups: number;
   /**
-   * request_repay: the largest principal (in $U smallest units) of a loan we
-   * hand out repay transactions for. Independent of the backend: a quote and
-   * a loans list that agree on an absurd amount are still refused.
+   * request_borrow / request_repay: the largest principal (in $U smallest
+   * units) of a loan we hand out borrow or repay transactions for.
+   * Independent of the backend: a quote and a loans list that agree on an
+   * absurd amount are still refused.
    */
   maxPrincipal: string;
-  /** request_repay: the largest fee, in basis points of the principal (500 = 5%). */
+  /**
+   * request_borrow / request_repay: the largest fee (the borrow's maxFee, the
+   * listed fee on repay), in basis points of the principal (500 = 5%).
+   */
   maxFeeBps: number;
 }
 

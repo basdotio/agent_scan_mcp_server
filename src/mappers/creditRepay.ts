@@ -28,6 +28,7 @@ import { formatU, toUnitString } from "../credit/amount.js";
 import type { ActiveLoans } from "./creditLoans.js";
 import { optUintId } from "../credit/assessment.js";
 import { decodeApprove, decodeRepay } from "../credit/calldata.js";
+import { type CreditCaps, feeCapText, overFeeCap, overPrincipalCap, principalCapText } from "../credit/caps.js";
 import { requireDecoded, requirePresent, requireSame } from "../credit/crossCheck.js";
 import { type CreditDeployment, requireContract } from "../credit/deployment.js";
 import { CreditUpstreamError } from "../credit/errors.js";
@@ -63,30 +64,18 @@ export function repayAgentId(data: Raw): string {
 const unverified = (why: string): string =>
   `${why}，无法独立核对应还金额（本金加费用），为安全起见没有返回还款交易。请稍后重试；如果持续出现请联系我们。`;
 
-/** The service's own ceiling on what a repay may approve (CreditSettings). */
-export interface RepayCaps {
-  /** Largest principal, smallest units. */
-  maxPrincipal: string;
-  /** Largest fee in basis points of the principal. */
-  maxFeeBps: number;
-}
-
-const BPS = 10_000n;
-
-function requireWithinCaps(loanId: string, principal: string, fee: string, caps: RepayCaps): void {
+function requireWithinCaps(loanId: string, principal: string, fee: string, caps: CreditCaps): void {
   const p = BigInt(principal);
-  const overPrincipal = p > BigInt(caps.maxPrincipal);
-  const overFee = BigInt(fee) * BPS > p * BigInt(caps.maxFeeBps);
-  if (!overPrincipal && !overFee) return;
+  if (!overPrincipalCap(p, caps) && !overFeeCap(p, BigInt(fee), caps)) return;
   throw new CreditUpstreamError(
-    `这笔借款的本金或费用超出本服务允许的上限（单笔本金至多 ${formatU(caps.maxPrincipal)} U，` +
-      `费用至多本金的 ${caps.maxFeeBps / 100}%），为安全起见没有返回还款交易。请联系我们核实。`,
+    `这笔借款的本金或费用超出本服务允许的上限（单笔本金至多 ${principalCapText(caps)}，` +
+      `费用至多本金的 ${feeCapText(caps)}），为安全起见没有返回还款交易。请联系我们核实。`,
     `repay ${loanId}: principal ${principal} fee ${fee} over caps ${caps.maxPrincipal} / ${caps.maxFeeBps} bps`,
   );
 }
 
 /** principal + fee of this loan in the agent's active list, within the caps; refuses otherwise. */
-function listedDue(loans: ActiveLoans | undefined, loanId: string, agentId: string, caps: RepayCaps): string {
+function listedDue(loans: ActiveLoans | undefined, loanId: string, agentId: string, caps: CreditCaps): string {
   if (loans === undefined) {
     throw new CreditUpstreamError(unverified("暂时取不到该 agent 的在借列表"), `repay ${loanId}: loans list unavailable`);
   }
@@ -111,7 +100,7 @@ export interface RepayContext {
   loans: ActiveLoans | undefined;
   /** Repaying ends a frozen line / settles a marked agent; undefined = unknown. */
   releases: boolean | undefined;
-  caps: RepayCaps;
+  caps: CreditCaps;
 }
 
 export function toRepayQuote(data: Raw, loanId: string, ctx: RepayContext) {

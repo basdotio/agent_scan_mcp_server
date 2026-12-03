@@ -11,13 +11,21 @@
  * calldata carries the same agentId, amount, term (days × 86400), the
  * requested `to` (the quote does not echo it) and `maxFee == fee`; the gas
  * limit is at least MIN_BORROW_GAS.
+ *
+ * maxFee has an independent bound (M6): at most AGENT_SCAN_CREDIT_MAX_FEE_BPS
+ * of the amount, the same cap request_repay later applies to this loan's fee,
+ * so a quote whose fee, due and calldata agree on an absurd fee is still
+ * refused. (The amount itself is capped by AGENT_SCAN_CREDIT_MAX_PRINCIPAL in
+ * the tool, before the backend is called.)
  * `advice` (backend English text) is replaced by our own wording built from
  * the structured fields.
  */
 import { formatU, sumUnits, toUnitString } from "../credit/amount.js";
 import { optUintId } from "../credit/assessment.js";
 import { decodeBorrow } from "../credit/calldata.js";
+import { type CreditCaps, feeCapText, overFeeCap } from "../credit/caps.js";
 import { requireDecoded, requirePresent, requireSame, requireSameAddress } from "../credit/crossCheck.js";
+import { CreditUpstreamError } from "../credit/errors.js";
 import { formatUtc, optTimestamp } from "../credit/format.js";
 import { qualifyTime } from "../credit/qualify.js";
 import type { CreditDeployment } from "../credit/deployment.js";
@@ -51,13 +59,23 @@ interface BorrowQuoteOut {
   to: string;
 }
 
-function checkBorrowTx(tx: PendingTx, req: BorrowRequest, fee: string): void {
+function requireMaxFeeWithinCap(amount: string, maxFee: string, caps: CreditCaps): void {
+  if (!overFeeCap(BigInt(amount), BigInt(maxFee), caps)) return;
+  throw new CreditUpstreamError(
+    `借款交易里的费用上限（maxFee）是 ${formatU(maxFee)} U，超过借款额 ${formatU(amount)} U 的 ` +
+      `${feeCapText(caps)}（本服务独立于后端设置的费用上限），为安全起见没有返回借款交易。请联系我们核实。`,
+    `borrow: maxFee ${maxFee} over ${caps.maxFeeBps} bps of amount ${amount}`,
+  );
+}
+
+function checkBorrowTx(tx: PendingTx, req: BorrowRequest, fee: string, caps: CreditCaps): void {
   const call = requireDecoded("borrow", decodeBorrow(tx.data));
   requireSame("borrow agentId", call.agentId, req.agentId);
   requireSame("borrow amount", call.amount, req.amount);
   requireSame("borrow term", call.term, String(req.termDays * DAY_SECONDS));
   requireSameAddress("borrow to", call.to, req.to);
   requireSame("borrow maxFee", call.maxFee, fee);
+  requireMaxFeeWithinCap(call.amount, call.maxFee, caps);
 }
 
 const optBool = (v: unknown): boolean | undefined => (typeof v === "boolean" ? v : undefined);
@@ -67,7 +85,7 @@ const optDays = (v: unknown): number | undefined => {
   return n !== undefined && Number.isInteger(n) && n > 0 && n <= 3650 ? n : undefined;
 };
 
-export function toBorrowQuote(data: Raw, req: BorrowRequest, dep: CreditDeployment) {
+export function toBorrowQuote(data: Raw, req: BorrowRequest, dep: CreditDeployment, caps: CreditCaps) {
   requireSame("agent_id", optUintId(data.agent_id), req.agentId);
   requireSame("principal", toUnitString(data.principal), req.amount);
   requireSame("term_days", optDays(data.term_days)?.toString(), String(req.termDays));
@@ -78,7 +96,7 @@ export function toBorrowQuote(data: Raw, req: BorrowRequest, dep: CreditDeployme
   if (termSeconds !== undefined) requireSame("term_seconds", String(termSeconds), String(req.termDays * DAY_SECONDS));
 
   const transaction = toPendingTx(data.transaction, dep.chainId, { what: "borrow", to: dep.pool });
-  checkBorrowTx(transaction, req, fee);
+  checkBorrowTx(transaction, req, fee, caps);
   requireGasAtLeast("borrow", transaction, MIN_BORROW_GAS);
 
   const quote = buildQuote(data, req, fee, due);
