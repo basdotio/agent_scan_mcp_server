@@ -1,0 +1,277 @@
+import { describe, it, expect, afterEach, vi } from "vitest";
+import { connect, reject, payload, allText, lastBlock, isError, FORBIDDEN_WORDS } from "./harness.js";
+import {
+  ADDR,
+  AGENT,
+  LOAN,
+  PATH,
+  ROUTE,
+  SEL,
+  U5,
+  bondTransactions,
+  consentTypedData,
+  eligibilityNeedBond,
+  eligibilityReady,
+  eligibilityRejected,
+  encodeCall,
+  loanItem,
+  loansPage,
+  noLoans,
+  tx,
+} from "./fixtures.js";
+
+afterEach(() => vi.unstubAllGlobals());
+
+const call = (client: Awaited<ReturnType<typeof connect>>["client"]) =>
+  client.callTool({ name: "credit_eligibility", arguments: { agent_id: AGENT } });
+
+describe("credit_eligibility", () => {
+  it("ready: tier, pass / fail / skipped per check, next step and the consent to sign", async () => {
+    const { client, calls } = await connect({
+      [ROUTE.eligibility]: () =>
+        eligibilityReady({
+          checks: [
+            { id: "C-1", status: "pass", owner: ADDR.owner },
+            { id: "A-3", status: "pass", host: "evoevo.example", level: "L2" },
+            { id: "W-1", status: "fail" },
+            { id: "W-2", status: "skipped" },
+          ],
+          op_group_body: "0xhash",
+          trust_room: "95000000000000000000",
+        }),
+      [ROUTE.loans]: () => noLoans(),
+    });
+
+    const res = await call(client);
+    expect(isError(res)).toBe(false);
+    expect(calls.map((c) => c.path)).toEqual([PATH.eligibility, PATH.loans]);
+    expect(calls[0].query).toEqual({ agent_id: AGENT });
+
+    const out = payload(res);
+    expect(out).toMatchObject({ ok: true, agent_id: AGENT, status: "ready", next_step: "sign_consent" });
+    expect(out.tier).toEqual({
+      basis: "agent_id",
+      basis_label: "Agent ID（免押金）",
+      amount: U5,
+      amount_u: "5",
+      amount_usd: "5",
+      bonded: false,
+    });
+    // BT-11: only pass / fail / skipped per check, never raw data
+    expect(out.checks).toEqual([
+      { id: "C-1", status: "pass" },
+      { id: "A-3", status: "pass" },
+      { id: "W-1", status: "fail" },
+      { id: "W-2", status: "skipped" },
+    ]);
+    expect(out).not.toHaveProperty("op_group_body");
+    expect(out).not.toHaveProperty("trust_room");
+    expect(out).not.toHaveProperty("bond_transactions");
+    expect(allText(res)).not.toMatch(/evoevo|0xhash|95000/);
+
+    expect(out.consent.primaryType).toBe("Consent");
+    expect(out.consent.domain).toEqual({ name: "BAS Credit", version: "1", chainId: 56, verifyingContract: ADDR.pool });
+    expect(out.consent.message.agentId).toBe(AGENT);
+    expect(out.instructions.join("\n")).toContain("baw sign-message preview --binanceChainId 56");
+    // Binance baw docs: --message is a full eth_signTypedData_v4 request [wallet, typedData]
+    expect(out.instructions.join("\n")).toContain('"method":"eth_signTypedData_v4","params":["<Agentic Wallet 地址>", <consent 的完整 JSON>]');
+    expect(out.instructions.join("\n")).toContain("Developer Mode");
+    for (const w of FORBIDDEN_WORDS) expect(allText(res)).not.toContain(w);
+    expect(res.content).toHaveLength(1); // no active borrowings → no reminder block
+  });
+
+  it("need_bond (code 0): returns the approve + deposit transactions, the consent and the notes", async () => {
+    const { client } = await connect({
+      [ROUTE.eligibility]: () => eligibilityNeedBond(),
+      [ROUTE.loans]: () => noLoans(),
+    });
+    const res = await call(client);
+    expect(isError(res)).toBe(false);
+    const out = payload(res);
+    expect(out).toMatchObject({ ok: true, status: "need_bond", reason: "NEED_BOND", next_step: "deposit_bond" });
+    expect(out.tier).toMatchObject({ basis: "bond", bonded: true });
+    expect(out.notes).toEqual(["The bond channel opens the first line only."]);
+    expect(out.consent.message.maxPremiumBps).toBe("0");
+    const [approve, deposit] = bondTransactions();
+    expect(out.bond_transactions).toEqual([
+      { chain_id: "56", to: ADDR.token, data: approve.data, value: "0", gas: 100000 },
+      { chain_id: "56", to: ADDR.bond, data: deposit.data, value: "0", gas: 350000 },
+    ]);
+    const text = out.instructions.join("\n");
+    expect(text).toContain("先缴押金");
+    expect(text).toContain("授权押金合约取走 5 U");
+    // spec §9.5: every baw example names the chain (56 / 97), or the wallet may send to the wrong one
+    expect(text).toContain(
+      "baw contract-call preview --binanceChainId 56 --from <Agentic Wallet 地址> --to <to> --value 0 --inputData <data> --gasLimit <gas>",
+    );
+    expect(text).toContain("baw wallet chains --json");
+    expect(text).toContain("request_line");
+  });
+
+  it("need_bond: refuses bond transactions whose deposit is for another agent", async () => {
+    const { client } = await connect({
+      [ROUTE.eligibility]: () => eligibilityNeedBond({ bond_transactions: bondTransactions("999") }),
+      [ROUTE.loans]: () => noLoans(),
+    });
+    const res = await call(client);
+    expect(isError(res)).toBe(true);
+    expect(allText(res)).toContain("不一致");
+  });
+
+  it("need_bond: refuses an approve whose spender is not the bond contract", async () => {
+    const [, deposit] = bondTransactions();
+    const approve = tx(ADDR.token, encodeCall(SEL.approve, [ADDR.recipient, U5]), 100000);
+    const { client } = await connect({
+      [ROUTE.eligibility]: () => eligibilityNeedBond({ bond_transactions: [approve, deposit] }),
+      [ROUTE.loans]: () => noLoans(),
+    });
+    expect(isError(await call(client))).toBe(true);
+  });
+
+  describe("need_bond: the approve amount must equal the configured bond amount (M6)", () => {
+    const [, deposit] = bondTransactions();
+    const approveOf = (amount: string) => tx(ADDR.token, encodeCall(SEL.approve, [ADDR.bond, amount]), 100000);
+    const U25 = "25000000000000000000";
+    const cases: Array<[string, Record<string, unknown>]> = [
+      ["approve for more than the bond", { bond_transactions: [approveOf(U25), deposit] }],
+      ["unlimited approve", { bond_transactions: [approveOf((2n ** 256n - 1n).toString()), deposit] }],
+      ["approve for less than the bond", { bond_transactions: [approveOf("1"), deposit] }],
+      [
+        "approve matching a tampered tier.amount, not the bond amount",
+        { tier: { basis: "bond", amount: U25, amount_usd: "25", bonded: true }, bond_transactions: [approveOf(U25), deposit] },
+      ],
+    ];
+    it.each(cases)("refuses: %s", async (_name, overrides) => {
+      const { client } = await connect({
+        [ROUTE.eligibility]: () => eligibilityNeedBond(overrides),
+        [ROUTE.loans]: () => noLoans(),
+      });
+      expect(isError(await call(client))).toBe(true);
+    });
+  });
+
+  it("refuses a tier whose amount_usd disagrees with its amount (L5)", async () => {
+    for (const make of [eligibilityReady, eligibilityNeedBond]) {
+      const { client } = await connect({
+        [ROUTE.eligibility]: () => make({ tier: { basis: "bond", amount: U5, amount_usd: "25", bonded: true } }),
+        [ROUTE.loans]: () => noLoans(),
+      });
+      expect(isError(await call(client))).toBe(true);
+    }
+  });
+
+  it("drops an amount_usd it cannot check (tier without amount)", async () => {
+    const { client } = await connect({
+      [ROUTE.eligibility]: () => eligibilityReady({ tier: { basis: "agent_id", amount_usd: "5", bonded: false } }),
+      [ROUTE.loans]: () => noLoans(),
+    });
+    expect(payload(await call(client)).tier).toEqual({ basis: "agent_id", basis_label: "Agent ID（免押金）", bonded: false });
+  });
+
+  it("need_bond without a tier: the bond transactions are still checked against the configured amount", async () => {
+    const { client } = await connect({
+      [ROUTE.eligibility]: () => eligibilityNeedBond({ tier: undefined }),
+      [ROUTE.loans]: () => noLoans(),
+    });
+    const res = await call(client);
+    expect(isError(res)).toBe(false);
+    expect(payload(res).bond_transactions).toHaveLength(2);
+  });
+
+  it("rejected (code 1): friendly message, next step and per-check status, no tier or consent", async () => {
+    const { client } = await connect({
+      [ROUTE.eligibility]: () => eligibilityRejected("OWNER_HAS_LINE", "one_line_per_owner"),
+      [ROUTE.loans]: () => noLoans(),
+    });
+    const out = payload(await call(client));
+    expect(out).toMatchObject({ ok: false, reason: "OWNER_HAS_LINE", next_step: "one_line_per_owner" });
+    expect(out.message).toContain("同一 owner");
+    expect(out.checks).toEqual([
+      { id: "C-1", status: "pass" },
+      { id: "C-4", status: "fail" },
+      { id: "C-5", status: "skipped" },
+    ]);
+    expect(out).not.toHaveProperty("tier");
+    expect(out).not.toHaveProperty("consent");
+  });
+
+  it("TRUST_FULL mentions when the next period starts (retry_at)", async () => {
+    const next = 1767225600; // 2026-01-01 00:00 UTC
+    const { client } = await connect({
+      [ROUTE.eligibility]: () => eligibilityRejected("TRUST_FULL", "retry_at", { retry_at: next }),
+      [ROUTE.loans]: () => noLoans(),
+    });
+    const out = payload(await call(client));
+    expect(out.retry_at).toBe(next);
+    expect(out.next_step).toBe("retry_at");
+    expect(out.message).toContain("2026-01-01 00:00 UTC");
+  });
+
+  it("appends a reminder (from the loans list) when the agent already has an active borrowing", async () => {
+    const { client } = await connect({
+      [ROUTE.eligibility]: () => eligibilityRejected("ALREADY_LINED", "use_existing_line"),
+      [ROUTE.loans]: () => loansPage([loanItem()]),
+    });
+    const res = await call(client);
+    expect(payload(res).reason).toBe("ALREADY_LINED");
+    expect(lastBlock(res)).toContain(`loan_id ${LOAN}（借 5 U，应还 5.023333333333333333 U）将于`);
+  });
+
+  it("says it could not confirm active borrowings when the loans lookup fails", async () => {
+    const { client } = await connect({ [ROUTE.eligibility]: () => eligibilityReady() });
+    expect(lastBlock(await call(client))).toContain("暂时无法确认该 agent 是否有在借");
+  });
+
+  it("refuses to present a consent that asks for a premium", async () => {
+    const { client } = await connect({
+      [ROUTE.eligibility]: () => eligibilityReady({ consent: consentTypedData({ maxPremiumBps: "200" }) }),
+      [ROUTE.loans]: () => noLoans(),
+    });
+    const res = await call(client);
+    expect(isError(res)).toBe(true);
+    expect(allText(res)).not.toContain('maxPremiumBps": "200');
+  });
+
+  it("refuses an answer about another agent", async () => {
+    const { client } = await connect({
+      [ROUTE.eligibility]: () => eligibilityReady({ agent_id: "999" }),
+      [ROUTE.loans]: () => noLoans(),
+    });
+    expect(isError(await call(client))).toBe(true);
+  });
+
+  it("says so when a ready answer has no consent", async () => {
+    const { client } = await connect({
+      [ROUTE.eligibility]: () => eligibilityReady({ consent: undefined }),
+      [ROUTE.loans]: () => noLoans(),
+    });
+    const out = payload(await call(client));
+    expect(out.consent).toBeNull();
+    expect(out.instructions.join("\n")).toContain("没有返回待签的同意书");
+  });
+
+  it("a code-1 NEED_BOND (no transactions kept) does not point at bond_transactions (L5)", async () => {
+    const { client } = await connect({
+      [ROUTE.eligibility]: () => eligibilityRejected("NEED_BOND", "deposit_bond", { bond_transactions: bondTransactions() }),
+      [ROUTE.loans]: () => noLoans(),
+    });
+    const out = payload(await call(client));
+    expect(out).not.toHaveProperty("bond_transactions");
+    expect(out.message).not.toContain("bond_transactions");
+  });
+
+  it("INVALID_REQUEST from the backend is a rejection, not an error", async () => {
+    const { client } = await connect({
+      [ROUTE.eligibility]: () => reject("INVALID_REQUEST", { next_step: "fix_request" }),
+      [ROUTE.loans]: () => noLoans(),
+    });
+    const out = payload(await call(client));
+    expect(out).toMatchObject({ ok: false, reason: "INVALID_REQUEST", next_step: "fix_request" });
+  });
+
+  it("rejects an invalid agent_id before calling the backend", async () => {
+    const { client, calls } = await connect({});
+    await expect(client.callTool({ name: "credit_eligibility", arguments: { agent_id: "0" } })).rejects.toThrow();
+    expect(calls).toHaveLength(0);
+  });
+});

@@ -1,7 +1,9 @@
 /**
  * Agent Scan MCP Server — entry point.
  *
- * Exposes 7 read-only query tools over Streamable HTTP with session management,
+ * Exposes 7 read-only query tools plus 5 BAS Credit tools (which only return
+ * unsigned transactions — no keys, no signing, no broadcasting) over
+ * Streamable HTTP with session management,
  * the standard pattern for remote MCP clients that reuse one session across
  * initialize → tools/list → tools/call.
  */
@@ -11,12 +13,19 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 import { isInitializeRequest } from "@modelcontextprotocol/sdk/types.js";
 
 import { loadConfig } from "./config.js";
+import { loadDotEnv } from "./env.js";
 import { BackendClient } from "./backend/client.js";
+import { isGatewayBase } from "./backend/url.js";
 import { buildServer } from "./server.js";
 import { bearerAuth } from "./http/auth.js";
 import { rateLimiter } from "./http/rateLimit.js";
 import { originGuard } from "./http/originCheck.js";
 
+// Before loadConfig: ./.env fills in only what the environment doesn't already set.
+const dotEnv = loadDotEnv();
+if (!dotEnv.loaded && dotEnv.reason === "unsupported") {
+  console.warn(`⚠️  ${dotEnv.path} not loaded: Node ${process.version} lacks process.loadEnvFile (needs >= 20.12)`);
+}
 const cfg = loadConfig();
 const client = new BackendClient(cfg);
 
@@ -111,11 +120,22 @@ app.get("/mcp", (req, res) => void replaySession(req, res));
 app.delete("/mcp", (req, res) => void replaySession(req, res));
 
 app.listen(cfg.port, () => {
-  console.log(`agent-scan MCP server on :${cfg.port}/mcp → backend ${cfg.apiBase}`);
+  const baseKind = isGatewayBase(cfg.apiBase) ? "public gateway, /agent/<route> → <base>/<route>" : "backend root";
+  console.log(`agent-scan MCP server on :${cfg.port}/mcp → backend ${cfg.apiBase} (${baseKind})`);
+  if (dotEnv.loaded) console.log(`loaded ${dotEnv.path} (variables already set in the environment take precedence)`);
   if (cfg.authToken === null) {
     console.warn("⚠️  AGENT_SCAN_AUTH_TOKEN not set — auth disabled (dev mode)");
   }
   if (cfg.allowedOrigins.length === 0) {
     console.warn("⚠️  AGENT_SCAN_ALLOWED_ORIGINS not set — any Origin accepted (dev mode)");
+  }
+  const credit = cfg.credit.deployment;
+  if (credit === null) {
+    console.warn("⚠️  AGENT_SCAN_CREDIT_* not set — the 5 BAS Credit tools refuse every call");
+  } else {
+    console.log(
+      `BAS Credit pinned to chain ${credit.chainId}: pool ${credit.pool} treasury ${credit.treasury} ` +
+        `bond ${credit.bond} (amount ${credit.bondAmount}) asset ${credit.asset} root ${credit.rootId}`,
+    );
   }
 });

@@ -38,6 +38,10 @@ npm run dev            # dev mode (tsx watch)
 npm run build && npm start
 ```
 
+`npm start` and `npm run dev` read `./.env` when it exists (Node's built-in
+`process.loadEnvFile`, Node >= 20.12); variables already set in the environment take
+precedence. Docker passes real environment variables and has no `.env`.
+
 The service listens on `PORT` (default 8787) over **Streamable HTTP**, with the MCP
 endpoint at `POST /mcp` and a health check at `GET /healthz`.
 
@@ -47,12 +51,18 @@ See `.env.example`. Key settings:
 
 | Variable | Purpose |
 |----------|---------|
-| `AGENT_SCAN_API_BASE` | **Required**, backend base URL |
+| `AGENT_SCAN_API_BASE` | **Required**, backend base URL, either form: the public gateway `https://www.agent.bas.io/agent/api` (external users), or a self-hosted backend root such as `http://localhost:8080` |
 | `AGENT_SCAN_AUTH_TOKEN` | When set, enables Bearer auth (constant-time comparison) |
 | `AGENT_SCAN_ALLOWED_ORIGINS` | Origin allowlist (comma-separated) to prevent DNS rebinding; empty = accept any (dev only) |
 | `AGENT_SCAN_TRUST_PROXY` | Hop count behind a reverse proxy / ELB; **must set** or per-IP rate limiting breaks |
 | `AGENT_SCAN_RATE_LIMIT` | Per-IP requests per minute, default 60 |
 | `AGENT_SCAN_SESSION_TTL_MS` | Idle session reclamation, default 30min |
+
+The two forms of `AGENT_SCAN_API_BASE` differ in where a backend route `/agent/<rest>` is
+requested: a base whose path ends with `/agent/api` is the public gateway, which serves
+the backend's routes as `/agent/api/<rest>`, so the request goes to `<base>/<rest>`; any
+other base is a backend root, and the request goes to `<base>/agent/<rest>`. Trailing
+slashes are ignored. This applies to every tool.
 
 ### Production security checklist
 - [ ] Set `AGENT_SCAN_AUTH_TOKEN`

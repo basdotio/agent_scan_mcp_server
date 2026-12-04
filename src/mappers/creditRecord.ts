@@ -1,0 +1,202 @@
+/**
+ * Map `GET /credit/check` (creditLineCheck.go `CheckRecord`, creditLineCheckDetail.go
+ * `CheckDetail`) → credit_record output.
+ *
+ *   ?agent_id=        → one record
+ *   ?address= / name= → { query, agents: [record, …] } (at most 20)
+ *   record: { agent_id, agent_uid, name|null, has_record,
+ *             line|null, repayment, raise_progress?, defaulted, default?, owner_defaulted,
+ *             score_onchain, enrolled_at, evidence }   (detail only when has_record)
+ *
+ * Explicit whitelist, so nothing the spec keeps off public surfaces leaks
+ * (§10.2): `score_onchain` is dropped (it is only one raise condition, never a
+ * headline number). No record → identity fields only. `basis` is one of the
+ * four documented values or dropped; `name` and `query` are cleaned
+ * (text.ts); an `amount_usd` that disagrees with its `amount` is refused.
+ */
+import { formatU, optDecimal, toUnitString } from "../credit/amount.js";
+import { optBasis, optUintId } from "../credit/assessment.js";
+import { requireSame, requireUsdOf } from "../credit/crossCheck.js";
+import { optTimestamp } from "../credit/format.js";
+import type { OpenLoan } from "../credit/reminders.js";
+import { cleanName } from "../credit/text.js";
+import { basisLabel } from "../credit/wording.js";
+import { type Raw, isRaw, num, optStr } from "./coerce.js";
+import { openLoanView } from "./creditLoans.js";
+
+const HEX = /^0x[0-9a-fA-F]{1,64}$/;
+const MAX_RECORDS = 20;
+
+const optHex = (v: unknown): string | undefined => {
+  const s = optStr(v);
+  return s !== undefined && HEX.test(s) ? s : undefined;
+};
+const optBool = (v: unknown): boolean | undefined => (typeof v === "boolean" ? v : undefined);
+const optCount = (v: unknown): number | undefined =>
+  v === undefined || v === null ? undefined : Math.max(0, Math.trunc(num(v)));
+
+/**
+ * agents.uid (the id the other agent-scan tools take): positive safe integer,
+ * `null` when the backend has no indexed agent row, undefined when absent.
+ */
+function optUid(v: unknown): number | null | undefined {
+  if (v === null) return null;
+  const n = typeof v === "string" && /^\d{1,15}$/.test(v) ? Number(v) : v;
+  return typeof n === "number" && Number.isSafeInteger(n) && n > 0 ? n : undefined;
+}
+
+/** Drop undefined values so the JSON only shows what the backend actually said. */
+function compact<T extends Record<string, unknown>>(o: T): Partial<T> {
+  return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as Partial<T>;
+}
+
+/** `amount_usd` that describes `amount` exactly (refused otherwise); dropped without an amount. */
+function checkedUsd(field: string, amount: string | undefined, rawUsd: unknown): string | undefined {
+  const usd = optDecimal(rawUsd);
+  if (usd === undefined || amount === undefined) return undefined;
+  requireUsdOf(field, usd, amount);
+  return usd;
+}
+
+/** `null` = no line open (meaningful), undefined = field missing. */
+function toLine(raw: unknown) {
+  if (raw === null) return null;
+  if (!isRaw(raw)) return undefined;
+  const basis = optBasis(raw.basis);
+  const backer = optStr(raw.backer);
+  const amount = toUnitString(raw.amount);
+  return compact({
+    amount,
+    amount_u: formatU(amount),
+    amount_usd: checkedUsd("line.amount_usd", amount, raw.amount_usd),
+    available_usd: optDecimal(raw.available_usd),
+    backer: backer !== undefined && /^(treasury|\d{1,78})$/.test(backer) ? backer : undefined,
+    bonded: optBool(raw.bonded),
+    basis,
+    basis_label: basisLabel(basis),
+    opened_at: optTimestamp(raw.opened_at),
+    frozen: optBool(raw.frozen),
+  });
+}
+
+function toRepayment(raw: unknown) {
+  if (!isRaw(raw)) return undefined;
+  return compact({
+    loans_repaid: optCount(raw.loans_repaid),
+    qualified: optCount(raw.qualified),
+    on_time: optCount(raw.on_time),
+    late: optCount(raw.late),
+    repaid_by_other: optCount(raw.repaid_by_other),
+    paid_to_other: optCount(raw.paid_to_other),
+    volume_repaid_usd: optDecimal(raw.volume_repaid_usd),
+    fees_paid_usd: optDecimal(raw.fees_paid_usd),
+    active_loans: optCount(raw.active_loans),
+    principal_out_usd: optDecimal(raw.principal_out_usd),
+    next_due_at: optTimestamp(raw.next_due_at),
+    past_due: optBool(raw.past_due),
+  });
+}
+
+function toRaiseProgress(raw: unknown) {
+  if (!isRaw(raw)) return undefined;
+  return compact({
+    next_line_usd: optDecimal(raw.next_line_usd),
+    qualified_needed: optCount(raw.qualified_needed),
+    days_needed: optCount(raw.days_needed),
+    // Seconds still on record, rounded up by the backend: a wait under a day (a 1-hour
+    // testnet seasoning) would otherwise only read as days_needed: 1. Absent when not sent.
+    seconds_needed: optCount(raw.seconds_needed),
+    blocked_by_late: optBool(raw.blocked_by_late),
+  });
+}
+
+/** The single "not repaid on time" fact: `default{at, amount, amount_usd, tx}`, shown permanently. */
+function toDefaultFact(raw: unknown) {
+  if (!isRaw(raw)) return undefined;
+  const amount = toUnitString(raw.amount);
+  return compact({
+    at: optTimestamp(raw.at),
+    amount,
+    amount_u: formatU(amount),
+    amount_usd: checkedUsd("default.amount_usd", amount, raw.amount_usd),
+    tx: optHex(raw.tx),
+  });
+}
+
+function toEvidence(raw: unknown) {
+  if (!isRaw(raw)) return undefined;
+  return compact({
+    pool: optHex(raw.pool),
+    treasury: optHex(raw.treasury),
+    first_tx: optHex(raw.first_tx),
+    last_tx: optHex(raw.last_tx),
+  });
+}
+
+/** Owner-facing status lines (spec §10.3 wording). */
+function statusNotes(raw: Raw): string[] {
+  const line = isRaw(raw.line) ? raw.line : {};
+  const progress = isRaw(raw.raise_progress) ? raw.raise_progress : {};
+  return [
+    raw.defaulted === true ? "该 agent 有未按期归还的记录，永久有效，不能再借款。" : "",
+    raw.owner_defaulted === true ? "该 agent 的 owner 地址有未按期归还的记录，名下 agent 都不能再借款。" : "",
+    raw.line === null ? "该 agent 目前没有生效中的额度。" : "",
+    line.frozen === true ? "该额度已被冻结，不能新借款；已借的部分照常还款。" : "",
+    progress.blocked_by_late === true ? "曾有到期后才归还的记录，不能再提额。" : "",
+  ].filter((s) => s !== "");
+}
+
+function identity(raw: Raw) {
+  return compact({
+    agent_id: optUintId(raw.agent_id) ?? "",
+    agent_uid: optUid(raw.agent_uid),
+    name: cleanName(raw.name) ?? null,
+  });
+}
+
+/** `activeLoans`: the agent's active borrowings from `GET /credit/loans`, when fetched. */
+export function toCreditRecord(raw: Raw, activeLoans?: readonly OpenLoan[]): Record<string, unknown> {
+  if (raw.has_record !== true) return { ...identity(raw), has_record: false };
+
+  const notes = statusNotes(raw);
+  return compact({
+    ...identity(raw),
+    has_record: true,
+    line: toLine(raw.line),
+    repayment: toRepayment(raw.repayment),
+    active_loans_detail: activeLoans ? activeLoans.map(openLoanView) : undefined,
+    raise_progress: toRaiseProgress(raw.raise_progress),
+    defaulted: optBool(raw.defaulted),
+    default: toDefaultFact(raw.default),
+    owner_defaulted: optBool(raw.owner_defaulted),
+    enrolled_at: optTimestamp(raw.enrolled_at),
+    evidence: toEvidence(raw.evidence),
+    status_notes: notes.length ? notes : undefined,
+  });
+}
+
+export interface CheckRecords {
+  records: Raw[];
+  /** `query` echoed for address / name lookups (normalized name or address). */
+  query?: string;
+  /** Set when the answer did not have the documented shape. */
+  malformed?: true;
+}
+
+/**
+ * `check` answers one record for agent_id (which must be the agent asked
+ * for), `{ query, agents }` for address / name.
+ */
+export function recordsFrom(data: unknown, requestedAgentId: string | undefined): CheckRecords {
+  if (requestedAgentId !== undefined) {
+    if (!isRaw(data)) return { records: [], malformed: true };
+    requireSame("check agent_id", optUintId(data.agent_id), requestedAgentId);
+    return { records: [data] };
+  }
+  if (!isRaw(data) || !Array.isArray(data.agents)) return { records: [], malformed: true };
+  const query = cleanName(data.query);
+  return {
+    records: data.agents.filter(isRaw).slice(0, MAX_RECORDS),
+    ...(query !== undefined ? { query } : {}),
+  };
+}

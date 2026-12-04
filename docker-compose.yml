@@ -4,10 +4,15 @@
 #   cp .env.example .env   # fill in AGENT_SCAN_API_BASE etc.
 #   docker compose up -d --build
 #
-# If the erc8004 backend runs in another compose project / container, attach
-# this service to that network (see the `networks` block at the bottom) and
-# point AGENT_SCAN_API_BASE at the backend's service name, e.g.
-#   AGENT_SCAN_API_BASE=http://erc8004-server:8779
+# AGENT_SCAN_API_BASE takes either form (see .env.example):
+#   - the public gateway:    AGENT_SCAN_API_BASE=https://www.agent.bas.io/agent/api
+#   - a self-hosted backend root. If the erc8004 backend runs in another compose
+#     project / container, attach this service to that network (see the
+#     `networks` block at the bottom) and point AGENT_SCAN_API_BASE at the
+#     backend's service name, e.g.
+#       AGENT_SCAN_API_BASE=http://erc8004-server:8779
+# compose reads .env only to fill in the ${...} below; the container gets real
+# env vars and no .env file.
 services:
   agent-scan-mcp:
     build: .
@@ -23,6 +28,17 @@ services:
       AGENT_SCAN_RATE_LIMIT: ${AGENT_SCAN_RATE_LIMIT:-60}
       AGENT_SCAN_TIMEOUT: ${AGENT_SCAN_TIMEOUT:-10000}
       AGENT_SCAN_SESSION_TTL_MS: ${AGENT_SCAN_SESSION_TTL_MS:-1800000}
+      # BAS Credit deployment: all seven or none (none = credit tools refuse); see .env.example
+      AGENT_SCAN_CREDIT_CHAIN_ID: ${AGENT_SCAN_CREDIT_CHAIN_ID:-}
+      AGENT_SCAN_CREDIT_POOL: ${AGENT_SCAN_CREDIT_POOL:-}
+      AGENT_SCAN_CREDIT_TREASURY: ${AGENT_SCAN_CREDIT_TREASURY:-}
+      AGENT_SCAN_CREDIT_BOND: ${AGENT_SCAN_CREDIT_BOND:-}
+      AGENT_SCAN_CREDIT_ASSET: ${AGENT_SCAN_CREDIT_ASSET:-}
+      AGENT_SCAN_CREDIT_ROOT_ID: ${AGENT_SCAN_CREDIT_ROOT_ID:-}
+      AGENT_SCAN_CREDIT_BOND_AMOUNT: ${AGENT_SCAN_CREDIT_BOND_AMOUNT:-}
+      AGENT_SCAN_CREDIT_RECORD_LOAN_LOOKUPS: ${AGENT_SCAN_CREDIT_RECORD_LOAN_LOOKUPS:-5}
+      AGENT_SCAN_CREDIT_MAX_PRINCIPAL: ${AGENT_SCAN_CREDIT_MAX_PRINCIPAL:-25000000000000000000}
+      AGENT_SCAN_CREDIT_MAX_FEE_BPS: ${AGENT_SCAN_CREDIT_MAX_FEE_BPS:-500}
       PORT: ${PORT:-8787}
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:'+(process.env.PORT||8787)+'/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
