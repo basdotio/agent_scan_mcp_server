@@ -65,7 +65,10 @@ describe("request_borrow", () => {
     expect(text).toContain("计入合格还款");
     expect(text).toContain("未按期归还");
     expect(text).toContain("建议 gas 1000000");
-    expect(text).toContain("baw contract-call preview --binanceChainId 56 --to <to> --inputData <data>");
+    expect(text).toContain(
+      "baw contract-call preview --binanceChainId 56 --from <Agentic Wallet 地址> --to <to> --value 0 --inputData <data> --gasLimit <gas>",
+    );
+    expect(text).toContain("baw wallet chains --json");
     for (const w of FORBIDDEN_WORDS) expect(text).not.toContain(w);
   });
 

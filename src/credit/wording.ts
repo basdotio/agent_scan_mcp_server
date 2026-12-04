@@ -26,9 +26,23 @@ export const HOSTED_NOTICE = "本服务不持有密钥、不签名、不代发�
 /**
  * How to send the transactions with the Agentic Wallet. Credit spec §9.5: every example names the
  * chain (`--binanceChainId 56`, testnet `97`), taken from the transactions' own `chain_id`.
+ * Binance's baw docs (binance-skills-hub, binance-agentic-wallet/external-sign.md): `--from` is
+ * required, and `--gasLimit` caps the gas; the credit calls need the transaction's own `gas`
+ * (the pool reserves ~300k before calling the treasury, which a wallet estimate can miss).
+ * `baw wallet chains` in those docs does not list the BSC testnet.
  */
 export const bawTxHint = (chainId: string): string =>
-  `Binance Agentic Wallet：每笔交易用 \`baw contract-call preview --binanceChainId ${chainId} --to <to> --inputData <data>\` 预览，owner 确认后再 \`execute\`。`;
+  `Binance Agentic Wallet：先用 \`baw wallet chains --json\` 确认支持链 ${chainId}（Binance 文档列出的链里没有 BSC 测试网 97）；` +
+  `每笔交易用 \`baw contract-call preview --binanceChainId ${chainId} --from <Agentic Wallet 地址> --to <to> --value 0 --inputData <data> --gasLimit <gas>\` 预览，` +
+  `to、data、gas 取自上面的待发交易，--gasLimit 必须带上（钱包自己估的 gas 不够会回滚），owner 确认后再 \`execute\`。`;
+
+/**
+ * The `--message` shape Binance's `baw sign-message` takes (binance-skills-hub,
+ * binance-agentic-wallet/external-sign.md): a full EIP-712 signing request naming the wallet,
+ * not the bare typed data. Instruction text for the owner's wallet only — this service never
+ * signs (test/credit/safety.test.ts allows exactly this placeholder string and nothing else).
+ */
+export const BAW_EIP712_MESSAGE = '{"method":"eth_signTypedData_v4","params":["<Agentic Wallet 地址>", <consent 的完整 JSON>]}';
 
 /** Spec §10.1: how a line was granted. */
 const BASIS_LABELS: Record<string, string> = {

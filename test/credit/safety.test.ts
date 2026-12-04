@@ -9,6 +9,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { connect, isError, nowSec, FORBIDDEN_WORDS } from "./harness.js";
+import { BAW_EIP712_MESSAGE } from "../../src/credit/wording.js";
 import {
   AGENT,
   ADDR,
@@ -127,7 +128,10 @@ describe("no signing or broadcasting anywhere in src/", () => {
       /signTransaction|sendTransaction|\.signMessage\(|\.signTypedData\(/,
     ];
     for (const file of sourceFiles(fileURLToPath(new URL("../../src", import.meta.url)))) {
-      const src = readFileSync(file, "utf8");
+      // The one allowed mention: the placeholder request shape the owner's own wallet (baw
+      // sign-message) expects, shown as instruction text. It names a wallet RPC method but signs
+      // nothing; any other mention, or any call, still fails.
+      const src = readFileSync(file, "utf8").split(BAW_EIP712_MESSAGE).join("");
       for (const re of banned) expect(src, `${file} matches ${re}`).not.toMatch(re);
     }
   });

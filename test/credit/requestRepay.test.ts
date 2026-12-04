@@ -49,7 +49,10 @@ describe("request_repay", () => {
     expect(text).toContain("一次还清");
     expect(text).toContain("先授权");
     expect(text).toContain("建议 gas：授权 100000，还款 450000");
-    expect(text).toContain("baw contract-call preview --binanceChainId 56 --to <to> --inputData <data>");
+    expect(text).toContain(
+      "baw contract-call preview --binanceChainId 56 --from <Agentic Wallet 地址> --to <to> --value 0 --inputData <data> --gasLimit <gas>",
+    );
+    expect(text).toContain("baw wallet chains --json");
     expect(text).toContain("现在归还算按时，并计入合格还款");
     for (const w of FORBIDDEN_WORDS) expect(text).not.toContain(w);
     expect(lastBlock(res)).toContain(`loan_id ${LOAN}（借 5 U，应还 5.023333333333333333 U）将于`);

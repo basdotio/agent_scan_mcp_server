@@ -26,7 +26,7 @@ import { CreditUpstreamError, UPSTREAM_DATA_REFUSED, issuePaths } from "../credi
 import { formatUtc, optTimestamp } from "../credit/format.js";
 import { toPendingTxList, type PendingTx } from "../credit/pendingTx.js";
 import { ChecksummedAddress } from "../credit/schemas.js";
-import { bawTxHint, HOSTED_NOTICE } from "../credit/wording.js";
+import { BAW_EIP712_MESSAGE, bawTxHint, HOSTED_NOTICE } from "../credit/wording.js";
 import type { Raw } from "./coerce.js";
 
 const DecimalString = z.string().regex(/^\d{1,78}$/);
@@ -183,9 +183,10 @@ function consentSteps(consent: ConsentTypedData | null): string[] {
   return [
     "请 owner 本人用 EIP-712 签署 consent：同意由 BAS Credit 金库为该 agent 提供额度担保，签名本身不转移资金。" +
       (deadline !== undefined ? `同意书有效期到 ${formatUtc(deadline)}。` : ""),
-    "Binance Agentic Wallet：先在 Binance App 打开开发者模式（一次性），再用 " +
-      `\`baw sign-message preview --binanceChainId ${consent.domain.chainId} --signType EIP712 --message '<consent 的完整 JSON>'\`` +
-      " 预览，owner 确认后 `execute`。",
+    "Binance Agentic Wallet：先在 Binance App 打开开发者模式（Agentic Wallet 管理页 → 右上角设置 → Developer Mode，" +
+      "用 `baw wallet settings --json` 确认 devMode.enabled 为 true），再用 " +
+      `\`baw sign-message preview --binanceChainId ${consent.domain.chainId} --signType EIP712 --message '${BAW_EIP712_MESSAGE}'\`` +
+      " 预览（--message 要传带钱包地址的完整签名请求，不能只传 consent），owner 确认后 `execute`。",
     "签好后调用 request_line（agent_id、consent、consent_sig），拿到开额度的待发交易，由 owner 自己发出并支付 gas。",
   ];
 }

@@ -73,6 +73,9 @@ describe("credit_eligibility", () => {
     expect(out.consent.domain).toEqual({ name: "BAS Credit", version: "1", chainId: 56, verifyingContract: ADDR.pool });
     expect(out.consent.message.agentId).toBe(AGENT);
     expect(out.instructions.join("\n")).toContain("baw sign-message preview --binanceChainId 56");
+    // Binance baw docs: --message is a full eth_signTypedData_v4 request [wallet, typedData]
+    expect(out.instructions.join("\n")).toContain('"method":"eth_signTypedData_v4","params":["<Agentic Wallet 地址>", <consent 的完整 JSON>]');
+    expect(out.instructions.join("\n")).toContain("Developer Mode");
     for (const w of FORBIDDEN_WORDS) expect(allText(res)).not.toContain(w);
     expect(res.content).toHaveLength(1); // no active borrowings → no reminder block
   });
@@ -98,7 +101,10 @@ describe("credit_eligibility", () => {
     expect(text).toContain("先缴押金");
     expect(text).toContain("授权押金合约取走 5 U");
     // spec §9.5: every baw example names the chain (56 / 97), or the wallet may send to the wrong one
-    expect(text).toContain("baw contract-call preview --binanceChainId 56 --to <to> --inputData <data>");
+    expect(text).toContain(
+      "baw contract-call preview --binanceChainId 56 --from <Agentic Wallet 地址> --to <to> --value 0 --inputData <data> --gasLimit <gas>",
+    );
+    expect(text).toContain("baw wallet chains --json");
     expect(text).toContain("request_line");
   });
 
