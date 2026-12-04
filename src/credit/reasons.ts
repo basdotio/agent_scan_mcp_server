@@ -74,6 +74,13 @@ const MESSAGES: Record<string, (x: ReasonExtras) => string> = {
   // repay pre-flight
   LOAN_NOT_FOUND: () => "找不到这笔借款，请核对 loan_id（可用 credit_record 查看在借的 loan_id）。",
   LOAN_NOT_ACTIVE: () => "这笔借款已结清，或已被标记为未按期归还，不能再还。",
+  // delegate / leave pre-flight
+  DELEGATE_IS_OWNER: () =>
+    "填的是 owner 自己的地址：owner 本来就能借款和退出，不需要设为代理地址。请换成 owner 控制的另一个钱包。",
+  DELEGATE_UNCHANGED: () =>
+    "代理地址没有变化：这个地址已经是该 agent 的代理地址；或者要清除时，本来就没有代理地址。请核对后再试。",
+  LOAN_OPEN: () =>
+    "该 agent 还有未还的借款，全部还清后才能退出额度。可用 credit_record 查看在借的 loan_id，再用 request_repay 还款。",
 };
 
 export function reasonMessage(reason: string, extras: ReasonExtras = {}): string {

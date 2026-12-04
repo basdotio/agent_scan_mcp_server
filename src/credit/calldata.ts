@@ -12,6 +12,8 @@
  *      uint256 deadline) c, bytes consentSig)
  *   InviteBond.deposit(uint256 agentId)
  *   ERC20.approve(address spender, uint256 amount)
+ *   CreditPool.setDelegate(uint256 id, address delegate)
+ *   CreditPool.leave(uint256 agentId)
  * (bas-credit-contracts/abi/*.json; backend creditLineTx.go.)
  */
 export const SELECTORS = {
@@ -20,6 +22,8 @@ export const SELECTORS = {
   firstLine: "0x23bbfe96",
   deposit: "0xb6b55f25",
   approve: "0x095ea7b3",
+  setDelegate: "0x94dcf2e6",
+  leave: "0x67dfd4c9",
 } as const;
 
 const MAX_ADDRESS = (1n << 160n) - 1n;
@@ -85,6 +89,23 @@ export function decodeApprove(data: string): ApproveCall | undefined {
 
 export function decodeDeposit(data: string): { agentId: string } | undefined {
   const w = words(data, SELECTORS.deposit, 1);
+  return w && { agentId: w[0].toString() };
+}
+
+export interface SetDelegateCall {
+  agentId: string;
+  /** Lower-case 0x address; the zero address removes the delegate. */
+  delegate: string;
+}
+
+export function decodeSetDelegate(data: string): SetDelegateCall | undefined {
+  const w = words(data, SELECTORS.setDelegate, 2);
+  const delegate = w && address(w[1]);
+  return w && delegate !== undefined ? { agentId: w[0].toString(), delegate } : undefined;
+}
+
+export function decodeLeave(data: string): { agentId: string } | undefined {
+  const w = words(data, SELECTORS.leave, 1);
   return w && { agentId: w[0].toString() };
 }
 

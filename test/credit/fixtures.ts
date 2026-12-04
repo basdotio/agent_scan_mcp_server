@@ -27,7 +27,7 @@ export const ADDR = {
   attacker: "0x9999999999999999999999999999999999999999",
 };
 
-/** Backend routes (AGENT_SCAN_API_BASE is the backend root; the public proxy adds /agent/api). */
+/** Backend routes, as requested under a backend-root base (the harness's); a gateway base maps them in test/backendUrl.test.ts. */
 export const PATH = {
   check: "/agent/credit/check",
   loans: "/agent/credit/loans",
@@ -35,6 +35,8 @@ export const PATH = {
   line: "/agent/credit/line",
   borrow: "/agent/credit/tx/borrow",
   repay: "/agent/credit/tx/repay",
+  delegate: "/agent/credit/tx/delegate",
+  leave: "/agent/credit/tx/leave",
 };
 
 export const ROUTE = {
@@ -44,6 +46,8 @@ export const ROUTE = {
   line: `POST ${PATH.line}`,
   borrow: `GET ${PATH.borrow}`,
   repay: `GET ${PATH.repay}`,
+  delegate: `GET ${PATH.delegate}`,
+  leave: `GET ${PATH.leave}`,
 };
 
 // ------------------------------------------------------------------ calldata
@@ -55,6 +59,8 @@ export const SEL = {
   firstLine: "0x23bbfe96",
   deposit: "0xb6b55f25",
   approve: "0x095ea7b3",
+  setDelegate: "0x94dcf2e6",
+  leave: "0x67dfd4c9",
 };
 
 type Arg = string | number | bigint | boolean;
@@ -421,3 +427,48 @@ export const loanItem = (overrides: Record<string, unknown> = {}) => {
 
 export const loansPage = (items: unknown[], total = items.length) => ok({ total, items });
 export const noLoans = () => loansPage([]);
+
+// ------------------------------------------------------------------ delegate / leave
+
+/** A hot wallet the owner names as delegate, and the one it replaces. */
+export const DELEGATE = "0x7777777777777777777777777777777777777777";
+export const OLD_DELEGATE = "0x8888888888888888888888888888888888888888";
+export const ZERO = "0x0000000000000000000000000000000000000000";
+
+const poolTx = (data: string, gas: number) => ({ chain_id: "56", to: ADDR.pool, data, value: "0", gas, description: "x" });
+
+export const delegateData = (agentId = AGENT, delegate = DELEGATE) => encodeCall(SEL.setDelegate, [agentId, delegate]);
+
+/** GET /credit/tx/delegate (creditLineController.go DelegateQuote). */
+export const delegateQuote = (overrides: Record<string, unknown> = {}, call: { agentId?: string; delegate?: string } = {}) => {
+  const delegate = call.delegate ?? DELEGATE;
+  return ok({
+    agent_id: AGENT,
+    owner: ADDR.owner,
+    current_delegate: "",
+    delegate,
+    clears: delegate === ZERO,
+    sender: "owner",
+    transaction: poolTx(delegateData(call.agentId ?? AGENT, delegate), 150000),
+    ...overrides,
+  });
+};
+
+export const leaveData = (agentId = AGENT) => encodeCall(SEL.leave, [agentId]);
+
+/** GET /credit/tx/leave (creditLineController.go LeaveQuote). */
+export const leaveQuote = (overrides: Record<string, unknown> = {}, call: { agentId?: string; gas?: number } = {}) =>
+  ok({
+    agent_id: AGENT,
+    owner: ADDR.owner,
+    delegate: "",
+    sponsor_id: ROOT_ID,
+    bas_line: true,
+    line: U5,
+    line_usd: "5",
+    frozen: false,
+    bond: { depositor: ADDR.owner, amount: U5, amount_usd: "5", releasable_after: nowSec() - DAY },
+    sender: "owner or delegate",
+    transaction: poolTx(leaveData(call.agentId ?? AGENT), call.gas ?? 600000),
+    ...overrides,
+  });

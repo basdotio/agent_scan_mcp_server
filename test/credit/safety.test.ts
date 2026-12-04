@@ -17,7 +17,10 @@ import {
   borrowQuote,
   checkRecord,
   consentMessage,
+  DELEGATE,
+  delegateQuote,
   eligibilityReady,
+  leaveQuote,
   lineReady,
   loanItem,
   loansPage,
@@ -30,8 +33,17 @@ const CREDIT_TOOLS = [
   "request_line",
   "request_borrow",
   "request_repay",
+  "request_delegate",
+  "request_leave",
 ];
-const MONEY_TOOLS = ["credit_eligibility", "request_line", "request_borrow", "request_repay"];
+const MONEY_TOOLS = [
+  "credit_eligibility",
+  "request_line",
+  "request_borrow",
+  "request_repay",
+  "request_delegate",
+  "request_leave",
+];
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -42,10 +54,10 @@ async function listTools() {
 }
 
 describe("credit tool registration", () => {
-  it("registers all five credit tools next to the existing seven", async () => {
+  it("registers all seven credit tools next to the existing seven", async () => {
     const names = (await listTools()).map((t) => t.name);
     for (const n of CREDIT_TOOLS) expect(names).toContain(n);
-    expect(names).toHaveLength(12);
+    expect(names).toHaveLength(14);
   });
 
   it("descriptions state real funds, explicit owner consent, and untrusted returned text", async () => {
@@ -79,12 +91,15 @@ describe("credit tool registration", () => {
     expect(props("request_line")).toEqual(["agent_id", "consent", "consent_sig"]);
     expect(props("request_borrow")).toEqual(["agent_id", "amount", "term_days", "to"]);
     expect(props("request_repay")).toEqual(["loan_id"]);
+    expect(props("request_delegate")).toEqual(["agent_id", "clear", "delegate"]);
+    expect(props("request_leave")).toEqual(["agent_id"]);
   });
 });
 
 describe("backend routes", () => {
-  // Literal paths on purpose: AGENT_SCAN_API_BASE is the backend root, whose router
-  // registers agent/credit/... (the public proxy's /agent/api/... prefix would 404).
+  // Literal paths on purpose: the harness's AGENT_SCAN_API_BASE is a backend root, whose router
+  // registers agent/credit/...; under the public gateway base (.../agent/api) BackendClient
+  // requests <base>/credit/... instead (test/backendUrl.test.ts).
   it("each credit tool calls exactly its backend route, plus the active loans list", async () => {
     const signed = consentMessage();
     const { client, calls } = await connect({
@@ -94,6 +109,8 @@ describe("backend routes", () => {
       "POST /agent/credit/line": () => lineReady(signed, nowSec() + 900),
       "GET /agent/credit/tx/borrow": () => borrowQuote(),
       "GET /agent/credit/tx/repay": () => repayQuote(),
+      "GET /agent/credit/tx/delegate": () => delegateQuote(),
+      "GET /agent/credit/tx/leave": () => leaveQuote(),
     });
     const runs: Array<[string, Record<string, unknown>, string]> = [
       ["credit_record", { agent_id: AGENT }, "GET /agent/credit/check"],
@@ -101,6 +118,8 @@ describe("backend routes", () => {
       ["request_line", { agent_id: AGENT, consent: signed, consent_sig: "0x" + "ab".repeat(65) }, "POST /agent/credit/line"],
       ["request_borrow", { agent_id: AGENT, amount: "5", term_days: 14, to: ADDR.recipient }, "GET /agent/credit/tx/borrow"],
       ["request_repay", { loan_id: LOAN }, "GET /agent/credit/tx/repay"],
+      ["request_delegate", { agent_id: AGENT, delegate: DELEGATE }, "GET /agent/credit/tx/delegate"],
+      ["request_leave", { agent_id: AGENT }, "GET /agent/credit/tx/leave"],
     ];
     for (const [name, args, route] of runs) {
       calls.length = 0;

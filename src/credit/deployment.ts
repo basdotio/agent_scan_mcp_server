@@ -10,7 +10,7 @@ import { CreditUpstreamError } from "./errors.js";
 export type { CreditDeployment } from "../config.js";
 
 export const CREDIT_NOT_CONFIGURED =
-  "BAS Credit 工具未配置：本服务没有配置 BAS Credit 的链 ID 与合约地址，为安全起见 5 个信用工具都不可用" +
+  "BAS Credit 工具未配置：本服务没有配置 BAS Credit 的链 ID 与合约地址，为安全起见 7 个信用工具都不可用" +
   "（不会请求后端，也不会返回任何交易或同意书）。请联系本服务的运营方配置 AGENT_SCAN_CREDIT_* 环境变量。";
 
 /** Thrown when the credit tools are called without a configured deployment. */

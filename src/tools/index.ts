@@ -12,6 +12,8 @@ import { registerCreditEligibility } from "./creditEligibility.js";
 import { registerRequestLine } from "./requestLine.js";
 import { registerRequestBorrow } from "./requestBorrow.js";
 import { registerRequestRepay } from "./requestRepay.js";
+import { registerRequestDelegate } from "./requestDelegate.js";
+import { registerRequestLeave } from "./requestLeave.js";
 
 /** Register the v1 query tools and the BAS Credit tools on the MCP server. */
 export function registerAllTools(server: McpServer, client: BackendClient): void {
@@ -30,4 +32,6 @@ export function registerAllTools(server: McpServer, client: BackendClient): void
   registerRequestLine(server, client);
   registerRequestBorrow(server, client);
   registerRequestRepay(server, client);
+  registerRequestDelegate(server, client);
+  registerRequestLeave(server, client);
 }

@@ -8,7 +8,9 @@ import {
   decodeBorrow,
   decodeDeposit,
   decodeFirstLine,
+  decodeLeave,
   decodeRepay,
+  decodeSetDelegate,
 } from "../../src/credit/calldata.js";
 import { qualifyTime } from "../../src/credit/qualify.js";
 import { KNOWN_REASONS, reasonMessage } from "../../src/credit/reasons.js";
@@ -123,6 +125,10 @@ const GOLDEN = {
     "0x095ea7b30000000000000000000000002222222222222222222222222222222222222222" +
     "00000000000000000000000000000000000000000000000045b6770d49b65555",
   deposit: "0xb6b55f250000000000000000000000000000000000000000000000000000000000003039",
+  setDelegate:
+    "0x94dcf2e60000000000000000000000000000000000000000000000000000000000003039" +
+    "0000000000000000000000007777777777777777777777777777777777777777",
+  leave: "0x67dfd4c90000000000000000000000000000000000000000000000000000000000003039",
 };
 
 describe("calldata (cast-verified selectors and layouts)", () => {
@@ -141,6 +147,18 @@ describe("calldata (cast-verified selectors and layouts)", () => {
     expect(decodeRepay(GOLDEN.repay)).toEqual({ loanId: "7", agentId: "12345", maxDue: "5023333333333333333" });
     expect(decodeApprove(GOLDEN.approve)).toEqual({ spender: ADDR.pool, amount: "5023333333333333333" });
     expect(decodeDeposit(GOLDEN.deposit)).toEqual({ agentId: "12345" });
+  });
+
+  it("decodes setDelegate / leave", () => {
+    expect(decodeSetDelegate(GOLDEN.setDelegate)).toEqual({
+      agentId: "12345",
+      delegate: "0x7777777777777777777777777777777777777777",
+    });
+    expect(decodeLeave(GOLDEN.leave)).toEqual({ agentId: "12345" });
+    expect(decodeSetDelegate(GOLDEN.leave)).toBeUndefined();
+    expect(decodeLeave(GOLDEN.deposit)).toBeUndefined(); // same shape, other selector
+    expect(decodeLeave(GOLDEN.leave + "00".repeat(32))).toBeUndefined();
+    expect(decodeSetDelegate(`${SEL.setDelegate}${"0".repeat(64)}${"f".repeat(64)}`)).toBeUndefined(); // > 160 bits
   });
 
   it("decodes the static head of firstLine", () => {
@@ -302,7 +320,7 @@ describe("reason codes (credit_line_api.md table)", () => {
     "BAD_SIGNATURE", "INVITE_PENDING", "RATE_LIMITED", "NEED_BOND", "AGENT_ID_USED", "INVITES_PAUSED",
     "INVALID_REQUEST", "CREDIT_UNAVAILABLE", "NO_LINE", "OWNER_CHANGED", "LINE_FROZEN", "BOND_MISSING",
     "LOAN_SIZE_OUT_OF_RANGE", "TERM_OUT_OF_RANGE", "INSUFFICIENT_CAPACITY", "INSUFFICIENT_LIQUIDITY",
-    "LOAN_NOT_FOUND", "LOAN_NOT_ACTIVE",
+    "LOAN_NOT_FOUND", "LOAN_NOT_ACTIVE", "DELEGATE_IS_OWNER", "DELEGATE_UNCHANGED", "LOAN_OPEN",
   ];
 
   it("has a dedicated message for exactly the backend's codes", () => {

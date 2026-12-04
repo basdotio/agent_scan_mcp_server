@@ -37,6 +37,13 @@ const MAX_GAS = 10_000_000;
  */
 export const MIN_BORROW_GAS = 900_000;
 export const MIN_RELEASE_REPAY_GAS = 750_000;
+/**
+ * BSC testnet estimates (credit_line_api.md gas table): setDelegate 95,640 to set a first
+ * delegate; leave 411,236, since it notifies the sponsor's hook (a 400,000 limit reverts
+ * with `HookStarved`).
+ */
+export const MIN_DELEGATE_GAS = 100_000;
+export const MIN_LEAVE_GAS = 450_000;
 
 export const GAS_TOO_LOW =
   "后端给的建议 gas 上限低于这笔交易实测所需的最低值，按它发出会失败（gas 照扣）。为安全起见没有返回交易，" +

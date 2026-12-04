@@ -58,7 +58,7 @@ async function refused(route: string, answer: () => unknown, call: (c: Client) =
   return allText(res);
 }
 
-describe("not configured: all five credit tools fail closed", () => {
+describe("not configured: all seven credit tools fail closed", () => {
   it("returns a clear 'not configured' error and never calls the backend", async () => {
     const { client, calls } = await connect({ ...support }, { deployment: null });
     const runs: Array<[string, Record<string, unknown>]> = [
@@ -67,6 +67,8 @@ describe("not configured: all five credit tools fail closed", () => {
       ["request_line", { agent_id: AGENT, consent: consentMessage(), consent_sig: SIG }],
       ["request_borrow", { agent_id: AGENT, amount: "5", term_days: 14, to: ADDR.recipient }],
       ["request_repay", { loan_id: LOAN }],
+      ["request_delegate", { agent_id: AGENT, delegate: "0x7777777777777777777777777777777777777777" }],
+      ["request_leave", { agent_id: AGENT }],
     ];
     for (const [name, args] of runs) {
       const res = await client.callTool({ name, arguments: args });
@@ -78,7 +80,7 @@ describe("not configured: all five credit tools fail closed", () => {
 
   it("the seven query tools are unaffected", async () => {
     const { client } = await connect({}, { deployment: null });
-    expect((await client.listTools()).tools).toHaveLength(12);
+    expect((await client.listTools()).tools).toHaveLength(14);
   });
 });
 
