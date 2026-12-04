@@ -12,7 +12,7 @@
 | `request_borrow` | `GET /agent/credit/tx/borrow` | 报价与 `borrow` 待发交易 |
 | `request_repay` | `GET /agent/credit/tx/repay`，再加 `loans?status=active` 与 `check` | 应还金额与 `approve` + `repay` 两笔待发交易 |
 
-路径写的是后端自己的路由：`AGENT_SCAN_API_BASE` 指向后端根地址，与现有工具（`/agent/identity/...` 等）一致；公网经网关访问时是 `/agent/api/credit/...`，由网关改写成 `agent/credit/...`。`pool` 接口只给页面用，没有对应工具。`request_repay` 另读 `loans`（核对应还金额）与 `check`（额度是否冻结、agent 是否已被标记，决定还款 gas 下限）。
+路径写的是后端自己的路由（与现有工具的 `/agent/identity/...` 等一致）。`AGENT_SCAN_API_BASE` 两种写法都接受，由 `BackendClient`（`src/backend/url.ts`）对所有工具统一处理：外部用户填公网网关 `https://www.agent.bas.io/agent/api`（路径以 `/agent/api` 结尾即视为网关），后端路由 `/agent/credit/check` 请求的是 `<base>/credit/check`，即公网的 `/agent/api/credit/check`，由网关改写成后端的 `/agent/credit/check`；自建后端填后端根地址（如 `http://localhost:8080`），请求 `<base>/agent/credit/check`。末尾的 `/` 忽略，查询串与 POST 请求体不变。`pool` 接口只给页面用，没有对应工具。`request_repay` 另读 `loans`（核对应还金额）与 `check`（额度是否冻结、agent 是否已被标记，决定还款 gas 下限）。
 
 ## 配置（钉死部署）
 
@@ -121,4 +121,4 @@
 
 `test/credit/`：fixture（`fixtures.ts`）由后端接口文档的示例改写，交易的 calldata 是真实 ABI 编码；测试服务器钉在 `harness.ts` 的 `TEST_DEPLOYMENT`（链 56、池 / 金库 / $U / 押金合约、root 1）。每个工具都有成功用例和业务拒绝用例，另有 `need_bond`、带交易的 `INVITE_PENDING`、借款报价或 calldata 不一致被拒、还款两笔交易（及其各种不一致）、5 个工具请求的后端路径、`qualifies_after` 的三种情况、用词、可见字段、私钥拦截、交易校验与无签名库的检查。
 
-审查问题的回归用例：`deployment.test.ts`（未配置时 5 个工具都拒绝；篡改 `to`、spender、链 ID、同意书的域 / 类型 / `sponsorId` 各场景）、`errorReminders.test.ts`（出错路径的提醒）、`address.test.ts`（keccak-256 与 EIP-55 向量）、`test/config.test.ts`（配置读取与校验），以及各工具文件里标 `(M6)`、`(L5)` 的用例。后端用替换后的 `fetch` 模拟，经内存传输走完整的 MCP 调用链。
+审查问题的回归用例：`deployment.test.ts`（未配置时 5 个工具都拒绝；篡改 `to`、spender、链 ID、同意书的域 / 类型 / `sponsorId` 各场景）、`errorReminders.test.ts`（出错路径的提醒）、`address.test.ts`（keccak-256 与 EIP-55 向量）、`test/config.test.ts`（配置读取与校验），`test/backendUrl.test.ts`（`AGENT_SCAN_API_BASE` 两种写法下所有路由的请求地址），以及各工具文件里标 `(M6)`、`(L5)` 的用例。后端用替换后的 `fetch` 模拟，经内存传输走完整的 MCP 调用链。

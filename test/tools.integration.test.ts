@@ -2,8 +2,9 @@
  * Integration smoke test against a REAL erc8004 backend.
  *
  * Gated on AGENT_SCAN_API_BASE — skipped by default so unit runs stay offline.
- * Run with:
+ * Run with either form of base (backend root or public gateway):
  *   AGENT_SCAN_API_BASE=http://<host>:<port> npm test
+ *   AGENT_SCAN_API_BASE=https://www.agent.bas.io/agent/api npm test
  *
  * Connects an MCP client to our server over an in-memory transport, so the
  * full path (tool registration → zod → handler → BackendClient → mapper) runs.

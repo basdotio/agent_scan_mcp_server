@@ -9,6 +9,7 @@
  */
 import { McpError, ErrorCode } from "@modelcontextprotocol/sdk/types.js";
 import type { Config, CreditSettings } from "../config.js";
+import { backendUrl } from "./url.js";
 
 interface Envelope {
   code: number;
@@ -48,12 +49,12 @@ export class BackendClient {
     return this.cfg.credit;
   }
 
-  /** GET <apiBase><path>?<query>, unwrap envelope, return `data`. */
+  /** GET backendUrl(apiBase, path)?<query>, unwrap envelope, return `data`. */
   async get(path: string, query?: Query): Promise<unknown> {
     return this.call("GET", path, { query });
   }
 
-  /** POST <apiBase><path> with JSON body, unwrap envelope, return `data`. */
+  /** POST backendUrl(apiBase, path) with JSON body, unwrap envelope, return `data`. */
   async post(path: string, body?: unknown): Promise<unknown> {
     return this.call("POST", path, { body });
   }
@@ -89,7 +90,8 @@ export class BackendClient {
   }
 
   private async fetchEnvelope(method: Method, path: string, opts: CallOpts): Promise<Envelope> {
-    const url = new URL(this.cfg.apiBase + path);
+    // One place for every tool: maps the backend route under either kind of base (./url.ts).
+    const url = backendUrl(this.cfg.apiBase, path);
     if (opts.query) {
       for (const [k, v] of Object.entries(opts.query)) {
         if (v !== undefined) url.searchParams.set(k, String(v));

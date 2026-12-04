@@ -3,8 +3,13 @@
  * Fails fast if a required value is missing.
  */
 import { isChecksumValid } from "./credit/address.js";
+import { normaliseApiBase } from "./backend/url.js";
 
 export interface Config {
+  /**
+   * AGENT_SCAN_API_BASE without trailing slashes: a self-hosted backend root
+   * (`http://localhost:8080`) or the public gateway (`.../agent/api`); see backend/url.ts.
+   */
   apiBase: string;
   authToken: string | null;
   rateLimitPerMin: number;
@@ -45,7 +50,7 @@ export interface CreditDeployment {
 }
 
 export interface CreditSettings {
-  /** null = not configured: all five credit tools refuse (fail closed). */
+  /** null = not configured: all seven credit tools refuse (fail closed). */
   deployment: CreditDeployment | null;
   /**
    * credit_record: at most this many agents per call get their active loans
@@ -176,19 +181,38 @@ function loadCreditDeployment(): CreditDeployment | null {
   };
 }
 
-export function loadConfig(): Config {
-  const apiBase = (process.env.AGENT_SCAN_API_BASE ?? "").trim();
+const API_BASE_EXAMPLES =
+  "the public gateway https://www.agent.bas.io/agent/api, or a self-hosted backend root such as http://localhost:8080";
+
+/** AGENT_SCAN_API_BASE: required, an http(s) URL without query or fragment, trailing slashes trimmed. */
+function readApiBase(): string {
+  const apiBase = normaliseApiBase(process.env.AGENT_SCAN_API_BASE ?? "");
   if (apiBase === "") {
     throw new Error(
-      "AGENT_SCAN_API_BASE is required (the erc8004 backend base URL, e.g. http://localhost:8080)",
+      `AGENT_SCAN_API_BASE is required (${API_BASE_EXAMPLES}); set it in the environment or in ./.env`,
     );
   }
+  let url: URL;
+  try {
+    url = new URL(apiBase);
+  } catch {
+    throw new Error(`invalid AGENT_SCAN_API_BASE: expected an http(s) URL (${API_BASE_EXAMPLES}), got "${apiBase}"`);
+  }
+  // Routes are appended to the base as text, so a query or fragment (even an empty "?") would swallow them.
+  if ((url.protocol !== "http:" && url.protocol !== "https:") || /[?#]/.test(apiBase)) {
+    throw new Error(
+      `invalid AGENT_SCAN_API_BASE: expected an http(s) URL without query or fragment (${API_BASE_EXAMPLES}), got "${apiBase}"`,
+    );
+  }
+  return apiBase;
+}
 
+export function loadConfig(): Config {
+  const apiBase = readApiBase();
   const authTokenRaw = (process.env.AGENT_SCAN_AUTH_TOKEN ?? "").trim();
 
   return {
-    // strip a single trailing slash so path joins are predictable
-    apiBase: apiBase.replace(/\/+$/, ""),
+    apiBase,
     authToken: authTokenRaw === "" ? null : authTokenRaw,
     rateLimitPerMin: readInt("AGENT_SCAN_RATE_LIMIT", 60),
     timeoutMs: readInt("AGENT_SCAN_TIMEOUT", 10_000),

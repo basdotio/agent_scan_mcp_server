@@ -101,3 +101,27 @@ describe("loadConfig: BAS Credit deployment", () => {
     expect(() => loadConfig()).toThrow(/AGENT_SCAN_CREDIT_/);
   });
 });
+
+describe("loadConfig: AGENT_SCAN_API_BASE", () => {
+  it.each([
+    ["https://www.agent.bas.io/agent/api", "https://www.agent.bas.io/agent/api"],
+    ["https://www.agent.bas.io/agent/api/", "https://www.agent.bas.io/agent/api"],
+    [" http://localhost:8080// ", "http://localhost:8080"],
+  ])("accepts the gateway or the backend root, trailing slashes trimmed: %j", (raw, apiBase) => {
+    env({ AGENT_SCAN_API_BASE: raw });
+    expect(loadConfig().apiBase).toBe(apiBase);
+  });
+
+  it("missing → names both forms and ./.env", () => {
+    env({ AGENT_SCAN_API_BASE: " / " });
+    expect(() => loadConfig()).toThrow(/AGENT_SCAN_API_BASE is required.*agent\.bas\.io\/agent\/api.*\.\/\.env/);
+  });
+
+  it.each(["localhost:8080/agent", "not a url", "ftp://host/agent/api", "https://host/agent/api?x=1", "https://host/?", "https://host/#a"])(
+    "not an http(s) URL without query or fragment → fails fast: %j",
+    (raw) => {
+      env({ AGENT_SCAN_API_BASE: raw });
+      expect(() => loadConfig()).toThrow(/invalid AGENT_SCAN_API_BASE/);
+    },
+  );
+});

@@ -4,10 +4,15 @@
 #   cp .env.example .env   # fill in AGENT_SCAN_API_BASE etc.
 #   docker compose up -d --build
 #
-# If the erc8004 backend runs in another compose project / container, attach
-# this service to that network (see the `networks` block at the bottom) and
-# point AGENT_SCAN_API_BASE at the backend's service name, e.g.
-#   AGENT_SCAN_API_BASE=http://erc8004-server:8779
+# AGENT_SCAN_API_BASE takes either form (see .env.example):
+#   - the public gateway:    AGENT_SCAN_API_BASE=https://www.agent.bas.io/agent/api
+#   - a self-hosted backend root. If the erc8004 backend runs in another compose
+#     project / container, attach this service to that network (see the
+#     `networks` block at the bottom) and point AGENT_SCAN_API_BASE at the
+#     backend's service name, e.g.
+#       AGENT_SCAN_API_BASE=http://erc8004-server:8779
+# compose reads .env only to fill in the ${...} below; the container gets real
+# env vars and no .env file.
 services:
   agent-scan-mcp:
     build: .
