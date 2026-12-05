@@ -31,19 +31,75 @@ export const SECRET_REFUSED =
 /**
  * EIP-712 signature: 65-byte ECDSA, or a longer ERC-1271 blob from a contract
  * wallet; the backend caps it at 2048 bytes (creditLineRequest.go MaxSignatureBytes).
- * Exactly 64 bytes is refused as secret-shaped above (the backend's ECDSA path
- * needs 65 bytes anyway).
+ *
+ * Binance Agentic Wallet (`baw sign-message execute --json`, binance-skills-hub
+ * binance-agentic-wallet/references/external-sign.md) returns `signature` as hex WITHOUT
+ * 0x and the recovery id apart, in `signatureRecovery` (example "01", i.e. 0/1); the
+ * docs elide whether `signature` is 64 (r‖s) or 65 (r‖s‖v) bytes. The pool verifies with
+ * OZ ECDSA: 65 bytes, v 27 or 28, low s. So:
+ *   - 0x is optional;
+ *   - with a recovery id, a 64-byte r‖s gets v = 27 + id appended, and a 65-byte
+ *     signature has its v (0/1 or 27/28) normalized to 27/28 and checked against the id;
+ *   - without one, the bytes are never changed (a contract wallet's ERC-1271 signature
+ *     may legitimately end in 0 or 1).
+ * s is never touched (the backend refuses high s). Not yet verified with a real Agentic Wallet.
  */
 export const MAX_SIGNATURE_BYTES = 2048;
-const SIGNATURE = new RegExp(`^0x(?:[0-9a-fA-F]{2}){65,${MAX_SIGNATURE_BYTES}}$`);
+const HEX_BYTES = /^(?:[0-9a-fA-F]{2})+$/;
+const ECDSA_RS_BYTES = 64;
+const ECDSA_BYTES = 65;
 
-export function validateSignature(value: string): string {
-  if (looksLikeSecret(value)) throw new CreditInputError(SECRET_REFUSED);
-  const s = value.trim();
-  if (!SIGNATURE.test(s)) {
+/** signatureRecovery spellings → recovery id 0/1: hex 00/01/1b/1c (0x optional) or decimal 0/1/27/28. */
+const RECOVERY_IDS: Record<string, number> = {
+  "0": 0, "00": 0, "27": 0, "1b": 0, "0x0": 0, "0x00": 0, "0x1b": 0,
+  "1": 1, "01": 1, "28": 1, "1c": 1, "0x1": 1, "0x01": 1, "0x1c": 1,
+};
+
+const BAD_SIGNATURE =
+  "consent_sig is not a valid signature: expected the owner's EIP-712 signature over the consent as hex " +
+  "(0x optional), 65 bytes for a normal wallet, or longer for a contract wallet.";
+
+function recoveryId(raw: string): number {
+  const id = RECOVERY_IDS[raw.trim().toLowerCase()];
+  if (id === undefined) {
     throw new CreditInputError(
-      "consent_sig 格式不正确：应为 owner 用 EIP-712 签署同意书得到的 0x 开头的十六进制签名。",
+      'consent_sig_recovery must be the recovery id of the signature: 0 or 1 (as "00"/"01", or 27/28 / "1b"/"1c"), ' +
+        "e.g. the signatureRecovery field of baw sign-message execute --json.",
     );
   }
-  return s;
+  return id;
+}
+
+/** 0x-prefixed signature for the backend; see the rules above. */
+export function validateSignature(value: string, recovery?: string): string {
+  const hex = value.trim().replace(/^0[xX]/, "");
+  // A 64-byte hex is also the shape of a BIP-39 seed or an ed25519 keypair; it is taken as a
+  // signature (r‖s) only together with a recovery id, as baw returns them. Everything else
+  // secret-shaped (32-byte key, extended key, mnemonic) is refused either way.
+  const rsWithRecovery = recovery !== undefined && hex.length === 2 * ECDSA_RS_BYTES && HEX_BYTES.test(hex);
+  if (!rsWithRecovery && looksLikeSecret(value)) throw new CreditInputError(SECRET_REFUSED);
+  if (!HEX_BYTES.test(hex) || hex.length / 2 > MAX_SIGNATURE_BYTES) throw new CreditInputError(BAD_SIGNATURE);
+  const bytes = hex.length / 2;
+  if (recovery === undefined) {
+    if (bytes < ECDSA_BYTES) throw new CreditInputError(BAD_SIGNATURE);
+    return `0x${hex}`;
+  }
+  const v = 27 + recoveryId(recovery);
+  if (bytes === ECDSA_RS_BYTES) return `0x${hex}${v.toString(16)}`;
+  if (bytes !== ECDSA_BYTES) {
+    throw new CreditInputError(
+      `consent_sig_recovery only applies to an ECDSA signature of 64 or 65 bytes; this one is ${bytes} bytes. ` +
+        "Leave consent_sig_recovery out for a contract wallet's signature.",
+    );
+  }
+  const own = Number.parseInt(hex.slice(-2), 16);
+  const ownV = own < 2 ? own + 27 : own;
+  if (ownV !== 27 && ownV !== 28) throw new CreditInputError(BAD_SIGNATURE);
+  if (ownV !== v) {
+    throw new CreditInputError(
+      "consent_sig and consent_sig_recovery disagree: the signature's last byte says a different recovery id. " +
+        "Pass the signature and signatureRecovery from the same baw sign-message result.",
+    );
+  }
+  return `0x${hex.slice(0, -2)}${v.toString(16)}`;
 }

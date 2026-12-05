@@ -27,7 +27,19 @@ const inputShape = {
     .string()
     .min(1)
     .max(2 + 2 * MAX_SIGNATURE_BYTES + 64)
-    .describe("The owner's EIP-712 signature over the consent (0x-prefixed hex). Never a private key."),
+    .describe(
+      "The owner's EIP-712 signature over the consent, hex with or without 0x. With Binance Agentic Wallet, " +
+        "the `signature` field of `baw sign-message execute --json`. Never a private key.",
+    ),
+  consent_sig_recovery: z
+    .string()
+    .max(8)
+    .optional()
+    .describe(
+      "Only when the wallet returns the recovery id apart from the signature, as Binance Agentic Wallet does: " +
+        "the `signatureRecovery` field (e.g. \"01\"). The service then builds the 65-byte signature the pool expects " +
+        "(v 27/28). Leave it out for an ordinary 65-byte signature and for contract wallets.",
+    ),
 };
 
 const DESCRIPTION = describe(
@@ -84,9 +96,9 @@ export function registerRequestLine(server: McpServer, client: BackendClient): v
         openWorldHint: true,
       },
     },
-    async ({ agent_id, consent, consent_sig }) => {
+    async ({ agent_id, consent, consent_sig, consent_sig_recovery }) => {
       const dep = requireDeployment(client.credit.deployment);
-      const signature = validateSignature(consent_sig);
+      const signature = validateSignature(consent_sig, consent_sig_recovery);
       const message = checkConsent(consent, agent_id, dep);
 
       return withReminders(

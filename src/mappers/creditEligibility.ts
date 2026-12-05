@@ -186,7 +186,9 @@ function consentSteps(consent: ConsentTypedData | null): string[] {
     "Binance Agentic Wallet：先在 Binance App 打开开发者模式（Agentic Wallet 管理页 → 右上角设置 → Developer Mode，" +
       "用 `baw wallet settings --json` 确认 devMode.enabled 为 true），再用 " +
       `\`baw sign-message preview --binanceChainId ${consent.domain.chainId} --signType EIP712 --message '${BAW_EIP712_MESSAGE}'\`` +
-      " 预览（--message 要传带钱包地址的完整签名请求，不能只传 consent），owner 确认后 `execute`。",
+      " 预览（--message 要传带钱包地址的完整签名请求，不能只传 consent），owner 确认后 `execute`。" +
+      " `baw sign-message execute --json` returns `signature` (hex without 0x) and `signatureRecovery`: pass them " +
+      "to request_line as consent_sig and consent_sig_recovery.",
     "签好后调用 request_line（agent_id、consent、consent_sig），拿到开额度的待发交易，由 owner 自己发出并支付 gas。",
   ];
 }

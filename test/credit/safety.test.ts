@@ -88,7 +88,7 @@ describe("credit tool registration", () => {
       Object.keys((tools.find((t) => t.name === name)!.inputSchema as any).properties ?? {}).sort();
     expect(props("credit_record")).toEqual(["address", "agent_id", "name"]);
     expect(props("credit_eligibility")).toEqual(["agent_id"]);
-    expect(props("request_line")).toEqual(["agent_id", "consent", "consent_sig"]);
+    expect(props("request_line")).toEqual(["agent_id", "consent", "consent_sig", "consent_sig_recovery"]);
     expect(props("request_borrow")).toEqual(["agent_id", "amount", "term_days", "to"]);
     expect(props("request_repay")).toEqual(["loan_id"]);
     expect(props("request_delegate")).toEqual(["agent_id", "clear", "delegate"]);
