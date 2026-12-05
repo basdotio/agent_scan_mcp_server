@@ -1,7 +1,7 @@
 /**
  * Agent Scan MCP Server — entry point.
  *
- * Exposes 7 read-only query tools plus 5 BAS Credit tools (which only return
+ * Exposes 7 read-only query tools plus 7 BAS Credit tools (which only return
  * unsigned transactions — no keys, no signing, no broadcasting) over
  * Streamable HTTP with session management,
  * the standard pattern for remote MCP clients that reuse one session across
@@ -131,7 +131,7 @@ app.listen(cfg.port, () => {
   }
   const credit = cfg.credit.deployment;
   if (credit === null) {
-    console.warn("⚠️  AGENT_SCAN_CREDIT_* not set — the 5 BAS Credit tools refuse every call");
+    console.warn("⚠️  AGENT_SCAN_CREDIT_* not set — the 7 BAS Credit tools refuse every call");
   } else {
     console.log(
       `BAS Credit pinned to chain ${credit.chainId}: pool ${credit.pool} treasury ${credit.treasury} ` +

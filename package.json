@@ -4,7 +4,7 @@
   "description": "Agent Scan MCP Server — read-only query tools over the ERC-8004 agent backend",
   "type": "module",
   "engines": {
-    "node": ">=20"
+    "node": ">=20.12"
   },
   "bin": {
     "agent-scan-mcp": "dist/index.js"
