@@ -42,8 +42,10 @@ npm run build && npm start
 `process.loadEnvFile`, Node >= 20.12); variables already set in the environment take
 precedence. Docker passes real environment variables and has no `.env`.
 
-The service listens on `PORT` (default 8787) over **Streamable HTTP**, with the MCP
-endpoint at `POST /mcp` and a health check at `GET /healthz`.
+The service listens on `HOST`:`PORT` (default `127.0.0.1:8787`, this machine only) over
+**Streamable HTTP**, with the MCP endpoint at `POST /mcp` and a health check at
+`GET /healthz`. Set `HOST=0.0.0.0` to accept connections from other hosts;
+`docker-compose.yml` does this inside the container.
 
 ## Environment
 
@@ -57,6 +59,7 @@ See `.env.example`. Key settings:
 | `AGENT_SCAN_TRUST_PROXY` | Hop count behind a reverse proxy / ELB; **must set** or per-IP rate limiting breaks |
 | `AGENT_SCAN_RATE_LIMIT` | Per-IP requests per minute, default 60 |
 | `AGENT_SCAN_SESSION_TTL_MS` | Idle session reclamation, default 30min |
+| `HOST` | Listen address, default `127.0.0.1` (this machine only); `0.0.0.0` / `::` to accept other hosts |
 
 The two forms of `AGENT_SCAN_API_BASE` differ in where a backend route `/agent/<rest>` is
 requested: a base whose path ends with `/agent/api` is the public gateway, which serves
@@ -68,6 +71,7 @@ slashes are ignored. This applies to every tool.
 - [ ] Set `AGENT_SCAN_AUTH_TOKEN`
 - [ ] Set `AGENT_SCAN_ALLOWED_ORIGINS` (if there are browser-side callers)
 - [ ] Set `AGENT_SCAN_TRUST_PROXY` when behind a reverse proxy
+- [ ] Set `HOST` only as wide as needed (default `127.0.0.1`; a reverse proxy on the same host needs nothing more)
 - [ ] Expose externally only through an HTTPS reverse proxy
 
 ## Connecting (MCP client example)

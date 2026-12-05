@@ -14,7 +14,7 @@ const CREDIT_ENV = {
 
 function env(vars: Record<string, string | undefined>): void {
   vi.stubEnv("AGENT_SCAN_API_BASE", "http://backend.test");
-  const optional = ["AGENT_SCAN_CREDIT_RECORD_LOAN_LOOKUPS", "AGENT_SCAN_CREDIT_MAX_PRINCIPAL", "AGENT_SCAN_CREDIT_MAX_FEE_BPS"];
+  const optional = ["AGENT_SCAN_CREDIT_RECORD_LOAN_LOOKUPS", "AGENT_SCAN_CREDIT_MAX_PRINCIPAL", "AGENT_SCAN_CREDIT_MAX_FEE_BPS", "HOST"];
   for (const name of [...Object.keys(CREDIT_ENV), ...optional]) vi.stubEnv(name, "");
   for (const [name, value] of Object.entries(vars)) vi.stubEnv(name, value ?? "");
 }
@@ -122,6 +122,26 @@ describe("loadConfig: AGENT_SCAN_API_BASE", () => {
     (raw) => {
       env({ AGENT_SCAN_API_BASE: raw });
       expect(() => loadConfig()).toThrow(/invalid AGENT_SCAN_API_BASE/);
+    },
+  );
+});
+
+describe("loadConfig: HOST (listen address)", () => {
+  it("defaults to 127.0.0.1: only this machine can reach the server unless HOST says otherwise", () => {
+    env({ HOST: undefined });
+    expect(loadConfig().host).toBe("127.0.0.1");
+  });
+
+  it.each(["0.0.0.0", "127.0.0.1", "::", "::1", "localhost", "mcp.internal", " 10.0.0.5 "])("accepts %j", (raw) => {
+    env({ HOST: raw });
+    expect(loadConfig().host).toBe(raw.trim());
+  });
+
+  it.each(["http://0.0.0.0", "0.0.0.0:8787", "host name", "a/b", "-bad", "999.1.1.1"])(
+    "not an IP address or host name → fails fast: %j",
+    (raw) => {
+      env({ HOST: raw });
+      expect(() => loadConfig()).toThrow(/invalid HOST/);
     },
   );
 });

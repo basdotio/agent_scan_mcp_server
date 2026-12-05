@@ -2,6 +2,7 @@
  * Runtime configuration, read once from environment at startup.
  * Fails fast if a required value is missing.
  */
+import { isIP } from "node:net";
 import { isChecksumValid } from "./credit/address.js";
 import { normaliseApiBase } from "./backend/url.js";
 
@@ -15,6 +16,11 @@ export interface Config {
   rateLimitPerMin: number;
   timeoutMs: number;
   port: number;
+  /**
+   * Listen address (HOST, default 127.0.0.1: only this machine). Set 0.0.0.0 / :: to accept
+   * connections from other hosts, e.g. in a container (docker-compose.yml does).
+   */
+  host: string;
   /** Allowed Origin header values; empty = allow any (dev). Exact match. */
   allowedOrigins: string[];
   /** express `trust proxy` setting (number of hops); 0 = disabled. */
@@ -100,6 +106,22 @@ function readInt(name: string, fallback: number, min = 1, max = Number.MAX_SAFE_
     throw new Error(`invalid ${name}: expected integer ${range}, got "${raw}"`);
   }
   return n;
+}
+
+const HOSTNAME = /^(?=.{1,253}$)[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$/;
+
+/** HOST: an IP address or a host name to listen on, without scheme, port or path. */
+function readHost(): string {
+  const raw = (process.env.HOST ?? "").trim();
+  if (raw === "") return "127.0.0.1";
+  // All digits and dots must be a valid IPv4 address (999.1.1.1 is not a host name either).
+  const ok = /^[\d.]+$/.test(raw) ? isIP(raw) === 4 : isIP(raw) !== 0 || HOSTNAME.test(raw);
+  if (!ok) {
+    throw new Error(
+      `invalid HOST: expected an IP address or host name to listen on (127.0.0.1, 0.0.0.0, ::, localhost), got "${raw}"`,
+    );
+  }
+  return raw;
 }
 
 function readList(name: string): string[] {
@@ -217,6 +239,7 @@ export function loadConfig(): Config {
     rateLimitPerMin: readInt("AGENT_SCAN_RATE_LIMIT", 60),
     timeoutMs: readInt("AGENT_SCAN_TIMEOUT", 10_000),
     port: readInt("PORT", 8787),
+    host: readHost(),
     allowedOrigins: readList("AGENT_SCAN_ALLOWED_ORIGINS"),
     trustProxyHops: readInt("AGENT_SCAN_TRUST_PROXY", 0, 0),
     sessionTtlMs: readInt("AGENT_SCAN_SESSION_TTL_MS", 30 * 60_000),

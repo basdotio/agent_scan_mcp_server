@@ -340,7 +340,7 @@ describe("BackendClient outcome (spec §9.3 data.reason)", () => {
 
   const client = new BackendClient({
     apiBase: API_BASE, authToken: null, rateLimitPerMin: 60, timeoutMs: 1000,
-    port: 0, allowedOrigins: [], trustProxyHops: 0, sessionTtlMs: 1000, credit: { deployment: null, recordLoanLookups: 5, maxPrincipal: "1", maxFeeBps: 0 },
+    port: 0, host: "127.0.0.1", allowedOrigins: [], trustProxyHops: 0, sessionTtlMs: 1000, credit: { deployment: null, recordLoanLookups: 5, maxPrincipal: "1", maxFeeBps: 0 },
   });
   const respond = (body: unknown) =>
     vi.stubGlobal("fetch", async () => new Response(JSON.stringify(body), { status: 200 }));

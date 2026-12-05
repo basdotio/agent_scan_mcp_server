@@ -40,6 +40,9 @@ services:
       AGENT_SCAN_CREDIT_MAX_PRINCIPAL: ${AGENT_SCAN_CREDIT_MAX_PRINCIPAL:-25000000000000000000}
       AGENT_SCAN_CREDIT_MAX_FEE_BPS: ${AGENT_SCAN_CREDIT_MAX_FEE_BPS:-500}
       PORT: ${PORT:-8787}
+      # Inside the container the server must listen on all interfaces for the port mapping above;
+      # the server's own default (outside Docker) is 127.0.0.1.
+      HOST: 0.0.0.0
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:'+(process.env.PORT||8787)+'/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
       interval: 30s

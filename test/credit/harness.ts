@@ -71,6 +71,7 @@ export const testConfig = (credit: CreditSettings = TEST_CREDIT): Config => ({
   rateLimitPerMin: 60,
   timeoutMs: 2_000,
   port: 0,
+  host: "127.0.0.1",
   allowedOrigins: [],
   trustProxyHops: 0,
   sessionTtlMs: 60_000,

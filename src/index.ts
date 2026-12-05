@@ -119,9 +119,12 @@ async function replaySession(req: express.Request, res: express.Response): Promi
 app.get("/mcp", (req, res) => void replaySession(req, res));
 app.delete("/mcp", (req, res) => void replaySession(req, res));
 
-app.listen(cfg.port, () => {
+app.listen(cfg.port, cfg.host, () => {
   const baseKind = isGatewayBase(cfg.apiBase) ? "public gateway, /agent/<route> → <base>/<route>" : "backend root";
-  console.log(`agent-scan MCP server on :${cfg.port}/mcp → backend ${cfg.apiBase} (${baseKind})`);
+  console.log(`agent-scan MCP server on ${cfg.host}:${cfg.port}/mcp → backend ${cfg.apiBase} (${baseKind})`);
+  if (cfg.host === "127.0.0.1" || cfg.host === "::1" || cfg.host === "localhost") {
+    console.log("listening on this machine only; set HOST=0.0.0.0 to accept connections from other hosts");
+  }
   if (dotEnv.loaded) console.log(`loaded ${dotEnv.path} (variables already set in the environment take precedence)`);
   if (cfg.authToken === null) {
     console.warn("⚠️  AGENT_SCAN_AUTH_TOKEN not set — auth disabled (dev mode)");
