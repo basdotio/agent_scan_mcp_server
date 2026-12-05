@@ -352,6 +352,7 @@ export const noRecordData = (agentId = AGENT, uid: number | null = UID) => ({
   agent_id: agentId,
   agent_uid: uid,
   name: "example.ai",
+  exists: true,
   has_record: false,
 });
 
@@ -361,6 +362,7 @@ export const recordData = (overrides: Record<string, unknown> = {}) => ({
   agent_id: AGENT,
   agent_uid: UID,
   name: "example.ai",
+  exists: true,
   has_record: true,
   line: {
     amount: U5,
@@ -371,6 +373,7 @@ export const recordData = (overrides: Record<string, unknown> = {}) => ({
     basis: "agent_id",
     opened_at: 1764500000,
     frozen: false,
+    owner: ADDR.owner,
   },
   repayment: {
     loans_repaid: 3,

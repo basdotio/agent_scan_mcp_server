@@ -3,8 +3,8 @@
  * `CheckDetail`) → credit_record output.
  *
  *   ?agent_id=        → one record
- *   ?address= / name= → { query, agents: [record, …] } (at most 20)
- *   record: { agent_id, agent_uid, name|null, has_record,
+ *   ?address= / name= → { query, wallet|null, agents: [record, …] } (at most 20)
+ *   record: { agent_id, agent_uid, name|null, exists, has_record,
  *             line|null, repayment, raise_progress?, defaulted, default?, owner_defaulted,
  *             score_onchain, enrolled_at, evidence }   (detail only when has_record)
  *
@@ -25,6 +25,7 @@ import { type Raw, isRaw, num, optStr } from "./coerce.js";
 import { openLoanView } from "./creditLoans.js";
 
 const HEX = /^0x[0-9a-fA-F]{1,64}$/;
+const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
 const MAX_RECORDS = 20;
 
 const optHex = (v: unknown): string | undefined => {
@@ -32,6 +33,8 @@ const optHex = (v: unknown): string | undefined => {
   return s !== undefined && HEX.test(s) ? s : undefined;
 };
 const optBool = (v: unknown): boolean | undefined => (typeof v === "boolean" ? v : undefined);
+const optAddress = (v: unknown): string | undefined => (typeof v === "string" && ADDRESS.test(v) ? v : undefined);
+const isCount = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
 const optCount = (v: unknown): number | undefined =>
   v === undefined || v === null ? undefined : Math.max(0, Math.trunc(num(v)));
 
@@ -76,7 +79,24 @@ function toLine(raw: unknown) {
     basis_label: basisLabel(basis),
     opened_at: optTimestamp(raw.opened_at),
     frozen: optBool(raw.frozen),
+    /** The line holder (the treasury's lineOwner): the only address that can draw on it. */
+    owner: optAddress(raw.owner),
   });
+}
+
+/**
+ * check?address= / ?name= `wallet`: the address's own repayment facts, counting only
+ * draws taken while it owned the agent (owner_at_borrow). `null` when nobody holds the
+ * name; undefined (dropped) when missing or malformed — every field is required.
+ */
+export function toWallet(raw: unknown) {
+  if (raw === null) return null;
+  if (!isRaw(raw)) return undefined;
+  const address = optAddress(raw.address);
+  const { on_time, late, not_repaid_on_time, repaid_on_time } = raw;
+  if (address === undefined || !isCount(on_time) || !isCount(late) || !isCount(not_repaid_on_time)) return undefined;
+  if (typeof repaid_on_time !== "boolean") return undefined;
+  return { address, on_time, late, not_repaid_on_time, repaid_on_time };
 }
 
 function toRepayment(raw: unknown) {
@@ -151,12 +171,24 @@ function identity(raw: Raw) {
     agent_id: optUintId(raw.agent_id) ?? "",
     agent_uid: optUid(raw.agent_uid),
     name: cleanName(raw.name) ?? null,
+    /** The agent ID exists on the pool's ERC-8004 registry (has_record:false alone does not say so). */
+    exists: optBool(raw.exists),
   });
 }
 
+const notRegistered = (agentId: string): string =>
+  `Agent ID ${agentId} is not registered on the BSC ERC-8004 registry the pool uses; check the ID.`;
+
 /** `activeLoans`: the agent's active borrowings from `GET /credit/loans`, when fetched. */
 export function toCreditRecord(raw: Raw, activeLoans?: readonly OpenLoan[]): Record<string, unknown> {
-  if (raw.has_record !== true) return { ...identity(raw), has_record: false };
+  if (raw.has_record !== true) {
+    const id = identity(raw);
+    return compact({
+      ...id,
+      has_record: false,
+      status_notes: raw.exists === false ? [notRegistered(id.agent_id ?? "")] : undefined,
+    });
+  }
 
   const notes = statusNotes(raw);
   return compact({
@@ -179,6 +211,8 @@ export interface CheckRecords {
   records: Raw[];
   /** `query` echoed for address / name lookups (normalized name or address). */
   query?: string;
+  /** address / name lookups only: the address's own facts (toWallet), null when nobody holds the name. */
+  wallet?: ReturnType<typeof toWallet>;
   /** Set when the answer did not have the documented shape. */
   malformed?: true;
 }
@@ -195,8 +229,10 @@ export function recordsFrom(data: unknown, requestedAgentId: string | undefined)
   }
   if (!isRaw(data) || !Array.isArray(data.agents)) return { records: [], malformed: true };
   const query = cleanName(data.query);
+  const wallet = toWallet(data.wallet);
   return {
     records: data.agents.filter(isRaw).slice(0, MAX_RECORDS),
     ...(query !== undefined ? { query } : {}),
+    ...(wallet !== undefined ? { wallet } : {}),
   };
 }

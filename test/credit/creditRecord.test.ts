@@ -117,7 +117,7 @@ describe("credit_record", () => {
   it("returns only identity fields when the agent has no record, and skips the loans lookup", async () => {
     const { client, calls } = await connect({ [ROUTE.check]: () => checkNoRecord() });
     const res = await client.callTool({ name: "credit_record", arguments: { agent_id: 12345 } });
-    expect(payload(res).records[0]).toEqual({ agent_id: AGENT, agent_uid: UID, name: "example.ai", has_record: false });
+    expect(payload(res).records[0]).toEqual({ agent_id: AGENT, agent_uid: UID, name: "example.ai", exists: true, has_record: false });
     expect(calls).toHaveLength(1);
     expect(res.content).toHaveLength(1); // no reminder block
   });
@@ -125,7 +125,7 @@ describe("credit_record", () => {
   it("keeps a null agent_uid and a null name as null", async () => {
     const { client } = await connect({ [ROUTE.check]: () => ok({ ...noRecordData(AGENT, null), name: null }) });
     const rec = payload(await client.callTool({ name: "credit_record", arguments: { agent_id: AGENT } })).records[0];
-    expect(rec).toEqual({ agent_id: AGENT, agent_uid: null, name: null, has_record: false });
+    expect(rec).toEqual({ agent_id: AGENT, agent_uid: null, name: null, exists: true, has_record: false });
   });
 
   it("describes a not-repaid-on-time record (single `default` object) with the approved wording", async () => {

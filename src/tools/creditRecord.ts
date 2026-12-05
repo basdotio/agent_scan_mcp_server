@@ -25,6 +25,9 @@ const DESCRIPTION = describe(
     "outstanding, next due date), each active borrowing with its loan_id (needed by request_repay), " +
     "progress toward a higher line, and whether it was ever not repaid on time. " +
     "Look up by exactly one of agent_id, address or name (.ai). Use it to check a counterparty or your own line. " +
+    "Each record says whether the agent ID exists on the registry (exists) and who holds the line (line.owner); " +
+    "an address or name lookup also returns that address's own facts (wallet: draws repaid on time, late, and not " +
+    "repaid on time while it was the owner), to screen an owner across all its agents. " +
     "Read-only.",
   false,
 );
@@ -96,7 +99,7 @@ export function registerCreditRecord(server: McpServer, client: BackendClient): 
       const res = await client.getOutcome(Endpoints.creditCheck, selector);
       if (!res.ok) return creditResult(rejectionPayload(res.reason, res.data), []);
 
-      const { records, query, malformed } = recordsFrom(res.data, args.agent_id);
+      const { records, query, wallet, malformed } = recordsFrom(res.data, args.agent_id);
       const cap = client.credit.recordLoanLookups;
       const loans = await loansFor(client, records, cap);
       const skipped = loans.filter((l) => l.capped).length;
@@ -104,6 +107,7 @@ export function registerCreditRecord(server: McpServer, client: BackendClient): 
       const body = {
         ok: true,
         ...(query !== undefined ? { query } : {}),
+        ...(wallet !== undefined ? { wallet } : {}),
         records: records.map((r, i) => toCreditRecord(r, loans[i].loans?.loans)),
         ...(malformed ? { note: MALFORMED_NOTE } : {}),
         ...(loansNote ? { loans_detail_note: loansNote } : {}),
