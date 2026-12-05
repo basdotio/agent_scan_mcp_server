@@ -52,10 +52,10 @@ export function registerRequestBorrow(server: McpServer, client: BackendClient):
       const dep = requireDeployment(client.credit.deployment);
       const caps = capsOf(client.credit);
       const units = parseUAmount(amount);
-      if (units <= 0n) throw new CreditInputError("借款金额必须大于 0。");
+      if (units <= 0n) throw new CreditInputError("The amount to draw must be more than 0.");
       if (overPrincipalCap(units, caps)) {
         throw new CreditInputError(
-          `单笔借款至多 ${principalCapText(caps)}（本服务独立于后端设置的上限），没有发起报价。请调小金额。`,
+          `A single draw is at most ${principalCapText(caps)} (this service's own cap, independent of the backend); no quote was requested. Lower the amount.`,
         );
       }
       const request = { agentId: agent_id, amount: units.toString(), termDays: term_days, to };

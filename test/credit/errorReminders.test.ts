@@ -26,7 +26,7 @@ import {
 
 afterEach(() => vi.unstubAllGlobals());
 
-const REMINDER = `loan_id ${LOAN}（借 5 U，应还 5.023333333333333333 U）将于`;
+const REMINDER = `loan_id ${LOAN} (borrowed 5 U, due 5.023333333333333333 U) is due at`;
 const active = { [ROUTE.loans]: () => loansPage([loanItem()]), [ROUTE.check]: () => checkRecord() };
 const internalError = () => ({ code: 1, status: "failed", msg: "Internal Error" });
 
@@ -93,7 +93,7 @@ describe("error paths still end with the reminders", () => {
     const res = (await client.callTool({ name: "request_repay", arguments: { loan_id: LOAN } })) as {
       content: Array<{ text: string }>;
     };
-    expect(res.content[0].text).toContain("配置");
-    expect(res.content[1].text.startsWith("提醒：")).toBe(true);
+    expect(res.content[0].text).toContain("configured");
+    expect(res.content[1].text.startsWith("Reminders:")).toBe(true);
   });
 });

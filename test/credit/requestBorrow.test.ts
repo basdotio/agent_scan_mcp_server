@@ -60,16 +60,16 @@ describe("request_borrow", () => {
 
     const text = allText(res);
     expect(text).toContain(ADDR.recipient); // owner must see where the money goes
-    expect(text).toContain("提前还也收全额费用");
-    expect(text).toContain("到期应还 5.023333333333333333 U");
-    expect(text).toContain("计入合格还款");
-    expect(text).toContain("未按期归还");
-    expect(text).toContain("建议 gas 1000000");
+    expect(text).toContain("the full fee is charged even if repaid early");
+    expect(text).toContain("5.023333333333333333 U is due");
+    expect(text).toContain("counts as a qualifying repayment");
+    expect(text).toContain("not repaid on time");
+    expect(text).toContain("with a gas limit of 1000000");
     expect(text).toContain(
-      "baw contract-call preview --binanceChainId 56 --from <Agentic Wallet 地址> --to <to> --value 0 --inputData <data> --gasLimit <gas>",
+      "baw contract-call preview --binanceChainId 56 --from <Agentic Wallet address> --to <to> --value 0 --inputData <data> --gasLimit <gas>",
     );
     expect(text).toContain("baw wallet chains --json");
-    for (const w of FORBIDDEN_WORDS) expect(text).not.toContain(w);
+    for (const w of FORBIDDEN_WORDS) expect(text).not.toMatch(w);
   });
 
   it("surfaces a business rejection with a friendly message", async () => {
@@ -81,14 +81,14 @@ describe("request_borrow", () => {
     expect(isError(res)).toBe(false);
     const out = payload(res);
     expect(out).toMatchObject({ ok: false, reason: "INSUFFICIENT_CAPACITY", next_step: "fix_request" });
-    expect(out.message).toContain("可借额度");
+    expect(out.message).toContain("what can be drawn now");
   });
 
   it.each([
-    ["NO_LINE", "没有 BAS Credit 金库额度"],
-    ["OWNER_CHANGED", "转手"],
-    ["LINE_FROZEN", "冻结"],
-    ["BOND_MISSING", "押金"],
+    ["NO_LINE", "no BAS Credit treasury line"],
+    ["OWNER_CHANGED", "changed hands"],
+    ["LINE_FROZEN", "frozen"],
+    ["BOND_MISSING", "bond"],
   ])("explains %s", async (reason, text) => {
     const { client } = await connect({ [ROUTE.borrow]: () => reject(reason), [ROUTE.loans]: () => noLoans() });
     expect(payload(await borrow(client)).message).toContain(text);
@@ -113,8 +113,8 @@ describe("request_borrow", () => {
     const res = await borrow(client, args({ term_days: 3 }));
     expect(isError(res)).toBe(false);
     const text = allText(res);
-    expect(text).toContain("不会计入合格还款");
-    expect(text).toContain("建议期限至少 8 天");
+    expect(text).toContain("will not count as a qualifying repayment");
+    expect(text).toContain("A term of at least 8 days is recommended");
     expect(payload(res).quote).not.toHaveProperty("qualifies_after");
   });
 
@@ -125,7 +125,7 @@ describe("request_borrow", () => {
     });
     const out = payload(await borrow(client));
     expect(out.quote.counts_toward_qualified).toBe(false);
-    expect(out.instructions.join("\n")).toContain("不会计入合格还款");
+    expect(out.instructions.join("\n")).toContain("will not count as a qualifying repayment");
   });
 
   it("reminds about other active borrowings at the end", async () => {
@@ -133,7 +133,7 @@ describe("request_borrow", () => {
       [ROUTE.borrow]: () => borrowQuote(),
       [ROUTE.loans]: () => loansPage([loanItem()]),
     });
-    expect(lastBlock(await borrow(client))).toContain(`loan_id ${LOAN}（借 5 U，应还 5.023333333333333333 U）将于`);
+    expect(lastBlock(await borrow(client))).toContain(`loan_id ${LOAN} (borrowed 5 U, due 5.023333333333333333 U) is due at`);
   });
 
   describe("refuses a quote that does not match the request", () => {
@@ -153,7 +153,7 @@ describe("request_borrow", () => {
       const { client } = await connect({ [ROUTE.borrow]: route, [ROUTE.loans]: () => noLoans() });
       const res = await borrow(client);
       expect(isError(res)).toBe(true);
-      expect(allText(res)).toContain("不一致");
+      expect(allText(res)).toContain("does not match");
     });
   });
 
@@ -235,14 +235,14 @@ describe("request_borrow", () => {
       const text = allText(res);
       expect(text).toContain("maxFee");
       expect(text).toContain("5%");
-      expect(text).toContain("上限");
-      expect(text).toContain("没有返回借款交易");
+      expect(text).toContain("fee cap");
+      expect(text).toContain("no borrow transaction was returned");
     });
 
     it("refuses an absurd maxFee even when quote, due and calldata agree (2^255)", async () => {
       const { res } = await run("5", 5n * U, 2n ** 255n);
       expect(isError(res)).toBe(true);
-      expect(allText(res)).toContain("上限");
+      expect(allText(res)).toContain("fee cap");
     });
 
     it("the fee cap follows AGENT_SCAN_CREDIT_MAX_FEE_BPS", async () => {

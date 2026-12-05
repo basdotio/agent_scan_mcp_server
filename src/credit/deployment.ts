@@ -10,8 +10,9 @@ import { CreditUpstreamError } from "./errors.js";
 export type { CreditDeployment } from "../config.js";
 
 export const CREDIT_NOT_CONFIGURED =
-  "BAS Credit 工具未配置：本服务没有配置 BAS Credit 的链 ID 与合约地址，为安全起见 7 个信用工具都不可用" +
-  "（不会请求后端，也不会返回任何交易或同意书）。请联系本服务的运营方配置 AGENT_SCAN_CREDIT_* 环境变量。";
+  "BAS Credit tools are not configured: this service has no BAS Credit chain ID and contract addresses, so for " +
+  "safety all 7 credit tools are unavailable (no backend request is made, and no transaction or consent is " +
+  "returned). Ask the operator of this service to set the AGENT_SCAN_CREDIT_* environment variables.";
 
 /** Thrown when the credit tools are called without a configured deployment. */
 export class CreditNotConfiguredError extends Error {
@@ -27,8 +28,9 @@ export function requireDeployment(deployment: CreditDeployment | null): CreditDe
 }
 
 export const DEPLOYMENT_MISMATCH =
-  "后端返回的交易或同意书不是发往本服务配置的 BAS Credit 合约（或链 ID 不符），为安全起见没有返回。" +
-  "请稍后重试；如果持续出现请联系我们。";
+  "The backend returned a transaction or consent that does not target the BAS Credit contracts this service is " +
+  "configured for (or the chain ID differs), so for safety nothing was returned. Try again later; if it keeps " +
+  "happening, contact us.";
 
 /** `got` must be the configured contract (addresses compared case-insensitively). */
 export function requireContract(field: string, got: string, want: string): void {

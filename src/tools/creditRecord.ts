@@ -32,14 +32,14 @@ const DESCRIPTION = describe(
   false,
 );
 
-const MALFORMED_NOTE = "后端返回的记录格式不符合预期，未能列出结果。请稍后重试。";
+const MALFORMED_NOTE = "The records the backend returned are not in the expected shape, so none are listed. Try again later.";
 
 type Selector = { agent_id?: string; address?: string; name?: string };
 
 function pickSelector(args: Selector): Query {
   const given = Object.entries(args).filter(([, v]) => v !== undefined);
   if (given.length !== 1) {
-    throw new CreditInputError("请只提供 agent_id、address、name 三者之一。");
+    throw new CreditInputError("Give exactly one of agent_id, address or name.");
   }
   return Object.fromEntries(given);
 }
@@ -70,8 +70,9 @@ async function loansFor(client: BackendClient, records: Raw[], cap: number): Pro
 }
 
 const cappedNote = (skipped: number, cap: number): string =>
-  `本次最多逐笔查询 ${cap} 个 agent 的在借，另有 ${skipped} 个 agent 有在借，只列出汇总（没有 loan_id 和宽限期截止时间）。` +
-  "请用 credit_record 按 agent_id 单独查询它们。";
+  `Outstanding borrowings are listed one by one for at most ${cap} agents per call; ${skipped} more agent(s) have ` +
+  "outstanding borrowings and show only the totals (no loan_id or grace-period end). Look them up one at a time " +
+  "with credit_record by agent_id.";
 
 /** Reminders per agent; prefixed with the agent id when several agents are shown. */
 function recordReminders(records: Raw[], loans: RecordLoanState[], note: string | undefined): string[] {
@@ -79,7 +80,7 @@ function recordReminders(records: Raw[], loans: RecordLoanState[], note: string 
   const lines = records.flatMap((r, i) => {
     const own = buildReminders(loans[i].status, now);
     const id = optUintId(r.agent_id);
-    return records.length > 1 && id ? own.map((l) => `agent_id ${id}：${l}`) : own;
+    return records.length > 1 && id ? own.map((l) => `agent_id ${id}: ${l}`) : own;
   });
   const failed = loans.some((l) => l.status.count > 0 && !l.loans && !l.capped);
   return [...lines, ...(failed ? [LOAN_DETAIL_UNKNOWN] : []), ...(note ? [note] : [])];

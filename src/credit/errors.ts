@@ -31,7 +31,9 @@ export function issuePaths(error: { issues: Array<{ path: Array<string | number>
 }
 
 export const UPSTREAM_DATA_REFUSED =
-  "后端返回的数据不符合预期，为安全起见没有返回。请稍后重试；如果持续出现请联系我们。";
+  "The data the backend returned is not as expected, so for safety nothing was returned. Try again later; if it " +
+  "keeps happening, contact us.";
 
 export const UPSTREAM_TX_REFUSED =
-  "后端返回的交易数据不符合预期，为安全起见没有返回给 owner。请稍后重试；如果持续出现请联系我们。";
+  "The transaction data the backend returned is not as expected, so for safety it was not passed on to the " +
+  "owner. Try again later; if it keeps happening, contact us.";

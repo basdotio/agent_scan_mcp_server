@@ -33,16 +33,16 @@ describe("request_leave", () => {
     expect(out.bond).toMatchObject({ depositor: ADDR.owner, amount: U5, amount_u: "5" });
     expect(out.transaction).toEqual(poolTx(leaveData()));
     const text = allText(res);
-    expect(text).toContain("整条退回");
-    expect(text).toContain("还款记录保留");
+    expect(text).toContain("the whole 5 U BAS Credit line goes back to the treasury");
+    expect(text).toContain("the repayment record stays");
     expect(text).toContain("credit_eligibility");
-    expect(text).toContain("不能撤销");
-    expect(text).toContain(`owner ${ADDR.owner} 或代理地址 ${DELEGATE}`);
-    expect(text).toContain("押金 5 U");
-    expect(text).toContain("自动退回");
-    expect(text).toContain("建议 gas：600000");
+    expect(text).toContain("cannot be undone");
+    expect(text).toContain(`owner ${ADDR.owner} or the delegate ${DELEGATE}`);
+    expect(text).toContain("The 5 U bond");
+    expect(text).toContain("returns it automatically");
+    expect(text).toContain("Suggested gas: 600000");
     expect(text).toContain("baw contract-call preview --binanceChainId 56");
-    for (const w of FORBIDDEN_WORDS) expect(text).not.toContain(w);
+    for (const w of FORBIDDEN_WORDS) expect(text).not.toMatch(w);
   });
 
   it("a bond posted by someone else goes back to them, after its earliest time", async () => {
@@ -54,8 +54,8 @@ describe("request_leave", () => {
     });
     const text = allText(await leave(client));
     expect(text).toContain(ADDR.recipient);
-    expect(text).toContain("不是现在的 owner");
-    expect(text).toMatch(/\d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC 之后/);
+    expect(text).toContain("not the current owner");
+    expect(text).toMatch(/after \d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC/);
   });
 
   it("another sponsor's line, no bond", async () => {
@@ -68,8 +68,8 @@ describe("request_leave", () => {
     expect(out).toMatchObject({ bas_line: false, sponsor_id: "42" });
     expect(out.bond).toBeUndefined();
     const text = allText(res);
-    expect(text).toContain("另一个担保方");
-    expect(text).not.toContain("押金 5 U");
+    expect(text).toContain("another sponsor");
+    expect(text).not.toContain("The 5 U bond");
   });
 
   it("refuses an answer that does not match the request, the pinned pool or the pinned treasury id", async () => {
@@ -102,7 +102,7 @@ describe("request_leave", () => {
     expect(isError(res)).toBe(false);
     const out = payload(res);
     expect(out).toMatchObject({ ok: false, reason: "LOAN_OPEN", next_step: "repay_loans" });
-    expect(out.message).toContain("全部还清后才能退出");
+    expect(out.message).toContain("repay all of them before leaving");
     expect(out.message).toContain("request_repay");
     expect(allText(res)).toContain("loan_id");
   });

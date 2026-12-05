@@ -25,8 +25,10 @@ export function looksLikeSecret(value: string): boolean {
 }
 
 export const SECRET_REFUSED =
-  "这个值看起来像私钥或助记词。本服务绝不接收私钥或助记词，已拒绝且没有发送到任何地方。" +
-  "需要的是 owner 对同意书的签名（0x 开头的签名串）。如果刚才粘贴的确实是私钥或助记词，请把它视为已泄露，尽快把资产转到新钱包。";
+  "This value looks like a private key or a seed phrase. This service never accepts private keys or seed " +
+  "phrases; it was refused and not sent anywhere. What is needed is the owner's signature over the consent. If " +
+  "what you pasted really is a private key or seed phrase, treat it as leaked and move the assets to a new wallet " +
+  "as soon as possible.";
 
 /**
  * EIP-712 signature: 65-byte ECDSA, or a longer ERC-1271 blob from a contract

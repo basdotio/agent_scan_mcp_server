@@ -3,7 +3,8 @@
  *
  * Tool descriptions are English like the rest of this server; owner-facing
  * notices are Chinese and use the credit spec §10.3 vocabulary
- * ("额度", "还款记录", "未按期归还").
+ * in English: "credit line", "repayment record", "not repaid on time"; never "loan",
+ * "lending", "yield", "credit score" or "default" (technical field names aside).
  */
 
 /** Credit spec §9.4: every description says this. */
@@ -21,7 +22,8 @@ export const describe = (purpose: string, money: boolean): string =>
   [purpose, money ? MONEY_NOTICE : "", UNTRUSTED_TEXT_NOTICE].filter((s) => s !== "").join(" ");
 
 /** Appended to every result that carries an unsigned transaction. */
-export const HOSTED_NOTICE = "本服务不持有密钥、不签名、不代发交易；请 owner 预览确认后自行发出。";
+export const HOSTED_NOTICE =
+  "This service holds no keys, signs nothing and broadcasts nothing; the owner reviews each transaction and sends it themselves.";
 
 /**
  * How to send the transactions with the Agentic Wallet. Credit spec §9.5: every example names the
@@ -32,9 +34,10 @@ export const HOSTED_NOTICE = "本服务不持有密钥、不签名、不代发�
  * `baw wallet chains` in those docs does not list the BSC testnet.
  */
 export const bawTxHint = (chainId: string): string =>
-  `Binance Agentic Wallet：先用 \`baw wallet chains --json\` 确认支持链 ${chainId}（Binance 文档列出的链里没有 BSC 测试网 97）；` +
-  `每笔交易用 \`baw contract-call preview --binanceChainId ${chainId} --from <Agentic Wallet 地址> --to <to> --value 0 --inputData <data> --gasLimit <gas>\` 预览，` +
-  `to、data、gas 取自上面的待发交易，--gasLimit 必须带上（钱包自己估的 gas 不够会回滚），owner 确认后再 \`execute\`。`;
+  `Binance Agentic Wallet: first check with \`baw wallet chains --json\` that chain ${chainId} is supported (the chains in Binance's docs do not include BSC testnet 97). ` +
+  `Preview each transaction with \`baw contract-call preview --binanceChainId ${chainId} --from <Agentic Wallet address> --to <to> --value 0 --inputData <data> --gasLimit <gas> --json\`, ` +
+  `taking to, data and gas from the unsigned transaction above; always pass --gasLimit (the wallet's own estimate can fall short and the call reverts). ` +
+  `After the owner confirms, run \`baw contract-call execute --requestId <requestId> --json\`.`;
 
 /**
  * The `--message` shape Binance's `baw sign-message` takes (binance-skills-hub,
@@ -42,14 +45,14 @@ export const bawTxHint = (chainId: string): string =>
  * not the bare typed data. Instruction text for the owner's wallet only — this service never
  * signs (test/credit/safety.test.ts allows exactly this placeholder string and nothing else).
  */
-export const BAW_EIP712_MESSAGE = '{"method":"eth_signTypedData_v4","params":["<Agentic Wallet 地址>", <consent 的完整 JSON>]}';
+export const BAW_EIP712_MESSAGE = '{"method":"eth_signTypedData_v4","params":["<Agentic Wallet address>", <the whole consent JSON>]}';
 
 /** Spec §10.1: how a line was granted. */
 const BASIS_LABELS: Record<string, string> = {
-  bond: "押金",
-  agent_id: "Agent ID（免押金）",
-  agent_id_work: "Agent ID 加履约（免押金）",
-  returning: "老用户重开（免押金）",
+  bond: "bond",
+  agent_id: "Agent ID (bond-free)",
+  agent_id_work: "Agent ID plus completed jobs (bond-free)",
+  returning: "returning owner, reopened (bond-free)",
 };
 
 export function basisLabel(basis: string | undefined): string | undefined {

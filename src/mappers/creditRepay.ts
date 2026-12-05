@@ -62,14 +62,15 @@ export function repayAgentId(data: Raw): string {
 }
 
 const unverified = (why: string): string =>
-  `${why}，无法独立核对应还金额（本金加费用），为安全起见没有返回还款交易。请稍后重试；如果持续出现请联系我们。`;
+  `${why}, so the amount due (principal plus fee) cannot be checked independently; for safety no repay transaction was returned. Try again later; if it keeps happening, contact us.`;
 
 function requireWithinCaps(loanId: string, principal: string, fee: string, caps: CreditCaps): void {
   const p = BigInt(principal);
   if (!overPrincipalCap(p, caps) && !overFeeCap(p, BigInt(fee), caps)) return;
   throw new CreditUpstreamError(
-    `这笔借款的本金或费用超出本服务允许的上限（单笔本金至多 ${principalCapText(caps)}，` +
-      `费用至多本金的 ${feeCapText(caps)}），为安全起见没有返回还款交易。请联系我们核实。`,
+    `The principal or fee of this borrowing is above what this service allows (at most ${principalCapText(caps)} ` +
+      `principal per draw, and a fee of at most ${feeCapText(caps)} of the principal), so for safety no repay ` +
+      "transaction was returned. Contact us to look into it.",
     `repay ${loanId}: principal ${principal} fee ${fee} over caps ${caps.maxPrincipal} / ${caps.maxFeeBps} bps`,
   );
 }
@@ -77,12 +78,12 @@ function requireWithinCaps(loanId: string, principal: string, fee: string, caps:
 /** principal + fee of this loan in the agent's active list, within the caps; refuses otherwise. */
 function listedDue(loans: ActiveLoans | undefined, loanId: string, agentId: string, caps: CreditCaps): string {
   if (loans === undefined) {
-    throw new CreditUpstreamError(unverified("暂时取不到该 agent 的在借列表"), `repay ${loanId}: loans list unavailable`);
+    throw new CreditUpstreamError(unverified("The agent's list of outstanding borrowings is unavailable right now"), `repay ${loanId}: loans list unavailable`);
   }
   const loan = loans.loans.find((l) => l.loanId === loanId);
   if (loan === undefined) {
     throw new CreditUpstreamError(
-      unverified(`在 agent ${agentId} 的在借列表里找不到 loan_id ${loanId}（刚借出的可能还没同步）`),
+      unverified(`loan_id ${loanId} is not in agent ${agentId}'s list of outstanding borrowings (a draw just made may not be indexed yet)`),
       `repay ${loanId}: not in agent ${agentId}'s active list`,
     );
   }
@@ -138,10 +139,10 @@ export function toRepayQuote(data: Raw, loanId: string, ctx: RepayContext) {
     ...Object.fromEntries(Object.entries(state).filter(([, v]) => v !== undefined)),
     transactions,
     instructions: [
-      `应还 ${dueU} U（本金加全部费用），一次还清，不支持部分还款。`,
+      `${dueU} U is due (principal plus the full fee), repaid in one go; partial repayment is not supported.`,
       ...timingLine({ ...state, dueAt, defaultableAt, qualifiesAfter }, now),
-      "依次发出 transactions 里的两笔交易：先授权（approve，让资金池取走应还金额），再还款（repay）。任何地址都可以代还。",
-      `建议 gas：授权 ${transactions[0].gas}，还款 ${transactions[1].gas}。`,
+      "Send the two transactions in transactions in order: first approve (lets the pool take the amount due), then repay. Any address may repay.",
+      `Suggested gas: approve ${transactions[0].gas}, repay ${transactions[1].gas}.`,
       ...(releases === undefined && transactions[1].gas < MIN_RELEASE_REPAY_GAS ? [RELEASE_GAS_UNKNOWN] : []),
       bawTxHint(transactions[0].chain_id),
       HOSTED_NOTICE,
@@ -150,8 +151,9 @@ export function toRepayQuote(data: Raw, loanId: string, ctx: RepayContext) {
 }
 
 const RELEASE_GAS_UNKNOWN =
-  "暂时无法确认这条额度是否已冻结、该 agent 是否已被标记未按期归还；如果是，还款交易的 gas 上限至少要 " +
-  `${MIN_RELEASE_REPAY_GAS.toLocaleString("en-US")}，否则会失败。可以先用 credit_record 查看，或重新调用 request_repay。`;
+  "Could not confirm right now whether this credit line is frozen or the agent was marked not repaid on time; if " +
+  `so, the repay transaction needs a gas limit of at least ${MIN_RELEASE_REPAY_GAS.toLocaleString("en-US")} or it ` +
+  "fails. Check with credit_record first, or call request_repay again.";
 
 interface RepayTiming {
   past_due?: boolean;
@@ -165,21 +167,22 @@ interface RepayTiming {
 /** Whether repaying now is late, and whether it counts toward the qualified record. */
 function timingLine(t: RepayTiming, now: number): string[] {
   if (t.markable) {
-    return ["这笔已过宽限期，现在任何人都可将其标记为未按期归还，标记永久有效。请立即还款。"];
+    return ["The grace period of this borrowing is over: anyone may now mark it not repaid on time, and the mark is permanent. Repay it now."];
   }
   if (t.in_grace || t.past_due) {
-    const until = t.defaultableAt !== undefined ? `宽限期到 ${formatUtc(t.defaultableAt)}，` : "";
+    const until = t.defaultableAt !== undefined ? ` The grace period runs until ${formatUtc(t.defaultableAt)};` : "";
     return [
-      `这笔已逾期，${until}宽限期结束后任何人可将其标记为未按期归还，标记永久有效。请尽快还款；` +
-        "到期后才归还会降额，并永久不能再提额。",
+      `This borrowing is past due.${until} once the grace period ends, anyone may mark it not repaid on time, and ` +
+        "the mark is permanent. Repay it soon; repaying after the due time lowers the line and ends future raises for good.",
     ];
   }
   if (t.qualifiesAfter === undefined) return [];
-  if (t.qualifiesAfter === null) return [`${NEVER_QUALIFIES}；请在到期前归还。`];
+  if (t.qualifiesAfter === null) return [`Note: ${NEVER_QUALIFIES}; repay before it is due.`];
   return now < t.qualifiesAfter
     ? [
-        `现在归还算按时，但不计入合格还款（提额条件之一）；${formatUtc(t.qualifiesAfter)} 之后、到期前归还才计入。` +
-          "不需要提额的话现在还也可以。",
+        "Repaying now is on time but does not count as a qualifying repayment (one of the conditions for a " +
+          `higher line); repaying after ${formatUtc(t.qualifiesAfter)} and by the due time does. If a higher line ` +
+          "is not needed, repaying now is fine.",
       ]
-    : ["现在归还算按时，并计入合格还款（提额条件之一）。"];
+    : ["Repaying now is on time and counts as a qualifying repayment (one of the conditions for a higher line)."];
 }

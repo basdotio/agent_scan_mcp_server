@@ -66,14 +66,16 @@ function inviteOf(call: FirstLineCall, raw: unknown): InviteOut {
 }
 
 function sendInstructions(tx: PendingTx, invite: InviteOut, pending: boolean): string[] {
-  const kind = invite.bonded ? "押金通道" : "免押金";
+  const kind = invite.bonded ? "bond lane" : "bond-free";
   return [
-    (pending ? "这是之前那份尚未过期的邀请对应的开额度交易" : "这是开额度的待发交易") +
-      `：额度 ${invite.amount_u} U（${kind}），由 owner 自己发出并支付 gas（建议 gas ${tx.gas}）。` +
-      "开通后可在额度内借款，借款与还款都动用真实资金。",
+    (pending
+      ? "This is the open-line transaction of the earlier invitation, which has not expired yet"
+      : "This is the unsigned transaction that opens the line") +
+      `: a ${invite.amount_u} U credit line (${kind}); the owner sends it and pays the gas (suggested gas ${tx.gas}). ` +
+      "Once open, the agent can draw within the line; drawing and repaying both move real funds.",
     invite.expiry !== undefined
-      ? `请在 ${formatUtc(invite.expiry)} 前发出；过期后需要从 credit_eligibility 重新开始。`
-      : "后端没有给出邀请的过期时间；邀请有效期很短，请尽快发出，过期后需要从 credit_eligibility 重新开始。",
+      ? `Send it before ${formatUtc(invite.expiry)}; after that, start again from credit_eligibility.`
+      : "The backend gave no expiry for the invitation; invitations are short-lived, so send it soon. After it expires, start again from credit_eligibility.",
     bawTxHint(tx.chain_id),
     HOSTED_NOTICE,
   ];
@@ -132,7 +134,7 @@ export function toLineRejection(
       bond_transactions: bond.transactions,
       instructions: [
         ...bondInstructions(bond),
-        "押金上链后，用同一份已签的同意书再次调用 request_line；同意书已过期就先重新调用 credit_eligibility。",
+        "Once the bond is on chain, call request_line again with the same signed consent; if the consent has expired, call credit_eligibility again first.",
       ],
     };
   }

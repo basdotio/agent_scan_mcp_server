@@ -46,7 +46,7 @@ describe("request_line", () => {
     expect(out).toMatchObject({ ok: true, agent_id: AGENT, status: "ready", next_step: "send_transaction" });
     expect(out.invite).toEqual({
       basis: "agent_id",
-      basis_label: "Agent ID（免押金）",
+      basis_label: "Agent ID (bond-free)",
       amount: U5,
       amount_u: "5",
       amount_usd: "5",
@@ -58,14 +58,14 @@ describe("request_line", () => {
     expect(out.checks.map((c: { id: string }) => c.id)).toEqual(["C-9", "C-10", "C-11", "C-12"]);
     expect(out).not.toHaveProperty("invite_signature");
     const text = allText(res);
-    expect(text).toContain("owner 自己发出");
+    expect(text).toContain("the owner sends it and pays the gas");
     expect(text).toContain(
-      "baw contract-call preview --binanceChainId 56 --from <Agentic Wallet 地址> --to <to> --value 0 --inputData <data> --gasLimit <gas>",
+      "baw contract-call preview --binanceChainId 56 --from <Agentic Wallet address> --to <to> --value 0 --inputData <data> --gasLimit <gas>",
     );
     expect(text).toContain("baw wallet chains --json");
-    expect(text).toContain("不持有密钥");
+    expect(text).toContain("holds no keys");
     expect(text).not.toContain("Open the credit line"); // backend description is not passed on
-    for (const w of FORBIDDEN_WORDS) expect(text).not.toContain(w);
+    for (const w of FORBIDDEN_WORDS) expect(text).not.toMatch(w);
   });
 
   it("accepts the whole EIP-712 consent from credit_eligibility and forwards only its message", async () => {
@@ -95,7 +95,7 @@ describe("request_line", () => {
     });
     const res = await requestLine(client, signed);
     expect(isError(res)).toBe(true);
-    expect(allText(res)).toContain("不一致");
+    expect(allText(res)).toContain("does not match");
   });
 
   it("refuses an invite that differs from what the transaction does", async () => {
@@ -136,7 +136,7 @@ describe("request_line", () => {
     });
     const out = payload(await requestLine(client));
     expect(out).toMatchObject({ ok: false, reason: "BAD_SIGNATURE", next_step: "sign_consent" });
-    expect(out.message).toContain("签名");
+    expect(out.message).toContain("signature");
     expect(out).not.toHaveProperty("transaction");
   });
 
@@ -154,10 +154,10 @@ describe("request_line", () => {
     });
     const out = payload(await requestLine(client, signed));
     expect(out).toMatchObject({ ok: false, reason: "INVITE_PENDING", next_step: "send_pending_transaction" });
-    expect(out.message).toContain("已附在 transaction 里");
+    expect(out.message).toContain("attached in transaction");
     expect(out.transaction).toMatchObject({ chain_id: "56", to: ADDR.treasury, value: "0", gas: 600000 });
     expect(out.invite).toMatchObject({ amount_u: "5", bonded: false, expiry });
-    expect(out.instructions.join("\n")).toContain("之前那份尚未过期的邀请");
+    expect(out.instructions.join("\n")).toContain("earlier invitation, which has not expired yet");
   });
 
   it("INVITE_PENDING without a transaction explains why nothing can be sent", async () => {
@@ -167,7 +167,7 @@ describe("request_line", () => {
     });
     const out = payload(await requestLine(client));
     expect(out).not.toHaveProperty("transaction");
-    expect(out.message).toContain("无法附上可发出的交易");
+    expect(out.message).toContain("no sendable transaction can be attached");
   });
 
   it("NEED_BOND on line, as the backend serves it (code 1, status rejected, no tier), returns the bond transactions", async () => {
@@ -181,7 +181,7 @@ describe("request_line", () => {
     expect(out).toMatchObject({ ok: false, reason: "NEED_BOND", next_step: "deposit_bond" });
     expect(out).not.toHaveProperty("tier");
     expect(out.bond_transactions.map((t: { gas: number }) => t.gas)).toEqual([100000, 350000]);
-    expect(out.instructions.join("\n")).toContain("授权押金合约取走 5 U");
+    expect(out.instructions.join("\n")).toContain("lets the bond contract take 5 U");
   });
 
   it("NEED_BOND on line: refuses an approve that is not for the configured bond amount", async () => {
@@ -236,7 +236,7 @@ describe("request_line", () => {
     const res = await requestLine(client, consentMessage(), key);
     expect(isError(res)).toBe(true);
     const text = allText(res);
-    expect(text).toContain("私钥");
+    expect(text).toContain("private key");
     expect(text).not.toContain(key); // never echo it back
     expect(calls).toHaveLength(0);
   });
@@ -273,7 +273,7 @@ describe("request_line", () => {
         const res = await requestLine(client, consentMessage(), secret);
         expect(isError(res)).toBe(true);
         const text = allText(res);
-        expect(text).toContain("私钥");
+        expect(text).toContain("private key");
         expect(text).not.toContain(secret);
         expect(text.toLowerCase()).not.toContain("abandon");
         expect(calls).toHaveLength(0);

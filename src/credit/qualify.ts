@@ -20,4 +20,5 @@ export function qualifyTime(raw: unknown, dueAt: number | undefined): QualifyTim
   return dueAt !== undefined && at > dueAt ? null : at;
 }
 
-export const NEVER_QUALIFIES = "这笔期限短于合格持有期，按时归还也不计入合格还款（对提额没有帮助）";
+export const NEVER_QUALIFIES =
+  "this term is shorter than the qualifying hold, so even an on-time repayment does not count as a qualifying repayment (it does not help toward a higher line)";

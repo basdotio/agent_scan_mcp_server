@@ -46,16 +46,16 @@ describe("request_repay", () => {
       { chain_id: "56", to: ADDR.pool, data: pay.data, value: "0", gas: 450000 },
     ]);
     const text = allText(res);
-    expect(text).toContain("一次还清");
-    expect(text).toContain("先授权");
-    expect(text).toContain("建议 gas：授权 100000，还款 450000");
+    expect(text).toContain("repaid in one go");
+    expect(text).toContain("first approve");
+    expect(text).toContain("Suggested gas: approve 100000, repay 450000");
     expect(text).toContain(
-      "baw contract-call preview --binanceChainId 56 --from <Agentic Wallet 地址> --to <to> --value 0 --inputData <data> --gasLimit <gas>",
+      "baw contract-call preview --binanceChainId 56 --from <Agentic Wallet address> --to <to> --value 0 --inputData <data> --gasLimit <gas>",
     );
     expect(text).toContain("baw wallet chains --json");
-    expect(text).toContain("现在归还算按时，并计入合格还款");
-    for (const w of FORBIDDEN_WORDS) expect(text).not.toContain(w);
-    expect(lastBlock(res)).toContain(`loan_id ${LOAN}（借 5 U，应还 5.023333333333333333 U）将于`);
+    expect(text).toContain("Repaying now is on time and counts as a qualifying repayment");
+    for (const w of FORBIDDEN_WORDS) expect(text).not.toMatch(w);
+    expect(lastBlock(res)).toContain(`loan_id ${LOAN} (borrowed 5 U, due 5.023333333333333333 U) is due at`);
   });
 
   it("before qualifies_after: says repaying now is on time but does not count yet", async () => {
@@ -66,7 +66,7 @@ describe("request_repay", () => {
     });
     const out = payload(await repay(client));
     expect(out.qualifies_after).toBe(later);
-    expect(out.instructions.join("\n")).toContain("不计入合格还款");
+    expect(out.instructions.join("\n")).toContain("does not count as a qualifying repayment");
   });
 
   it("qualifies_after null: says it never counts", async () => {
@@ -76,7 +76,7 @@ describe("request_repay", () => {
     });
     const out = payload(await repay(client));
     expect(out.qualifies_after).toBeNull();
-    expect(out.instructions.join("\n")).toContain("期限短于合格持有期");
+    expect(out.instructions.join("\n")).toContain("shorter than the qualifying hold");
   });
 
   it("warns that an overdue borrowing can be marked once the grace period ends", async () => {
@@ -87,10 +87,10 @@ describe("request_repay", () => {
       [ROUTE.loans]: () => loansPage([loanItem({ due_at: dueAt, defaultable_at: dueAt + 3 * DAY })]),
     });
     const res = await repay(client);
-    expect(payload(res).instructions.join("\n")).toContain("这笔已逾期");
+    expect(payload(res).instructions.join("\n")).toContain("This borrowing is past due");
     const tail = lastBlock(res);
-    expect(tail).toContain("已逾期，宽限期到");
-    expect(tail).toContain("标记永久有效");
+    expect(tail).toContain("is past due; the grace period runs until");
+    expect(tail).toContain("the mark is permanent");
   });
 
   describe("cross-checks the amount due against the agent's loans list (M6)", () => {
@@ -102,7 +102,7 @@ describe("request_repay", () => {
       });
       const res = await repay(client);
       expect(isError(res)).toBe(true);
-      expect(allText(res)).toContain("不一致");
+      expect(allText(res)).toContain("does not match");
     });
 
     it("refuses when the loans list cannot be fetched, and says why", async () => {
@@ -112,8 +112,8 @@ describe("request_repay", () => {
       });
       const res = await repay(client);
       expect(isError(res)).toBe(true);
-      expect(allText(res)).toContain("在借列表");
-      expect(allText(res)).toContain("核对应还金额");
+      expect(allText(res)).toContain("list of outstanding borrowings");
+      expect(allText(res)).toContain("cannot be checked independently");
     });
 
     it("refuses when this loan is not in the agent's active list (e.g. not indexed yet), and says why", async () => {
@@ -124,7 +124,7 @@ describe("request_repay", () => {
       const res = await repay(client);
       expect(isError(res)).toBe(true);
       expect(allText(res)).toContain(`loan_id ${LOAN}`);
-      expect(allText(res)).toContain("核对应还金额");
+      expect(allText(res)).toContain("cannot be checked independently");
     });
 
     it("refuses when the listed loan has no fee to add up", async () => {
@@ -162,7 +162,7 @@ describe("request_repay", () => {
       it("refuses an absurd amount even when quote and list agree (2^256 - 1)", async () => {
         const res = await run(2n ** 256n - 2n, 1n);
         expect(isError(res)).toBe(true);
-        expect(allText(res)).toContain("上限");
+        expect(allText(res)).toContain("above what this service allows");
       });
 
       it("principal: at most 25 U by default", async () => {
@@ -201,7 +201,7 @@ describe("request_repay", () => {
     expect(isError(res)).toBe(false);
     const out = payload(res);
     expect(out).toMatchObject({ ok: false, reason: "LOAN_NOT_ACTIVE", next_step: "not_available" });
-    expect(out.message).toContain("已结清");
+    expect(out.message).toContain("already repaid");
     expect(calls).toHaveLength(1); // no agent_id known → no loans lookup
   });
 

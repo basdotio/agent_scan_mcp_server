@@ -59,7 +59,7 @@ export interface Rejection {
 
 /**
  * A business rejection (`code 1` + `data.reason`, credit_line_api.md
- * "响应信封"). Only whitelisted extras survive: next step, per-check
+ * response envelope). Only whitelisted extras survive: next step, per-check
  * pass / fail / skipped, `retry_at` and notes. Transactions attached to a
  * rejection are handled by the line mapper only (INVITE_PENDING, NEED_BOND);
  * here they are dropped.

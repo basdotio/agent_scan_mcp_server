@@ -35,12 +35,12 @@ describe("request_delegate", () => {
     expect(out.current_delegate).toBeUndefined();
     expect(out.transaction).toEqual({ chain_id: "56", to: ADDR.pool, data: delegateData(), value: "0", gas: 150000 });
     const text = allText(res);
-    expect(text).toContain(`只能由当前 owner ${ADDR.owner} 发出`);
-    expect(text).toContain("不能签同意书");
-    expect(text).toContain("NFT 转手后自动失效");
-    expect(text).toContain("建议 gas：150000");
+    expect(text).toContain(`Only the current owner ${ADDR.owner} can send this transaction`);
+    expect(text).toContain("cannot sign the consent");
+    expect(text).toContain("lapses when the NFT changes hands");
+    expect(text).toContain("Suggested gas: 150000");
     expect(text).toContain("baw contract-call preview --binanceChainId 56");
-    for (const w of FORBIDDEN_WORDS) expect(text).not.toContain(w);
+    for (const w of FORBIDDEN_WORDS) expect(text).not.toMatch(w);
   });
 
   it("says which delegate it replaces", async () => {
@@ -50,7 +50,7 @@ describe("request_delegate", () => {
     });
     const res = await call(client, { agent_id: AGENT, delegate: DELEGATE });
     expect(payload(res).current_delegate).toBe(OLD_DELEGATE);
-    expect(allText(res)).toContain(`替换现在的代理地址 ${OLD_DELEGATE}`);
+    expect(allText(res)).toContain(`replacing the current delegate ${OLD_DELEGATE}`);
   });
 
   it("clear: true removes the delegate (the zero address)", async () => {
@@ -63,7 +63,7 @@ describe("request_delegate", () => {
     expect(calls[0].query).toEqual({ agent_id: AGENT, delegate: ZERO });
     const out = payload(res);
     expect(out).toMatchObject({ clears: true, delegate: ZERO, current_delegate: OLD_DELEGATE });
-    expect(allText(res)).toContain(`清除代理地址 ${OLD_DELEGATE}`);
+    expect(allText(res)).toContain(`Remove the delegate ${OLD_DELEGATE}`);
   });
 
   it("refuses inputs before calling the backend", async () => {
@@ -106,9 +106,9 @@ describe("request_delegate", () => {
 
   it("explains the refusals", async () => {
     for (const [reason, phrase] of [
-      ["DELEGATE_IS_OWNER", "owner 自己的地址"],
-      ["DELEGATE_UNCHANGED", "没有变化"],
-      ["AGENT_NOT_FOUND", "找不到这个 agent"],
+      ["DELEGATE_IS_OWNER", "the owner's own address"],
+      ["DELEGATE_UNCHANGED", "would not change"],
+      ["AGENT_NOT_FOUND", "Agent not found"],
     ]) {
       const { client } = await connect({
         [ROUTE.delegate]: () => reject(reason, { next_step: "fix_request" }),

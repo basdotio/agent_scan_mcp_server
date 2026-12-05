@@ -73,7 +73,7 @@ describe("not configured: all seven credit tools fail closed", () => {
     for (const [name, args] of runs) {
       const res = await client.callTool({ name, arguments: args });
       expect(isError(res), name).toBe(true);
-      expect(allText(res), name).toContain("未配置");
+      expect(allText(res), name).toContain("not configured");
     }
     expect(calls).toHaveLength(0);
   });
@@ -87,7 +87,7 @@ describe("not configured: all seven credit tools fail closed", () => {
 describe("request_borrow: borrow goes to the configured pool on the configured chain", () => {
   it("refuses a borrow sent to another contract", async () => {
     const text = await refused(ROUTE.borrow, () => borrowQuote({ transaction: tx(ADDR.attacker, borrowData(), 1000000) }), borrow);
-    expect(text).toContain("配置");
+    expect(text).toContain("configured");
   });
 
   it("refuses a borrow on another chain (testnet tx while pinned to mainnet)", async () => {

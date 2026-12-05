@@ -132,4 +132,15 @@ export const DAY = 86_400;
 export const nowSec = () => Math.floor(Date.now() / 1000);
 
 /** §10.3: owner-facing wording must avoid these. */
-export const FORBIDDEN_WORDS = ["贷款", "借贷", "收益", "信用分", "违约"];
+/**
+ * Credit spec §10.3 in English: owner-facing text says "credit line", "repayment record",
+ * "not repaid on time", never these words. Word-bounded and case-sensitive so technical
+ * names (loan_id, defaultable_at, AGENT_DEFAULTED) and JSON keys ("defaulted":) don't count.
+ */
+export const FORBIDDEN_WORDS: RegExp[] = [
+  /\b[Ll]oans?\b(?!")/,
+  /\b[Ll]ending\b/,
+  /\b[Yy]ield\b/,
+  /\b[Cc]redit score\b/,
+  /\b[Dd]efault(?:s|ed|ing)?\b(?!")/,
+];

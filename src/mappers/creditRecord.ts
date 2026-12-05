@@ -158,11 +158,13 @@ function statusNotes(raw: Raw): string[] {
   const line = isRaw(raw.line) ? raw.line : {};
   const progress = isRaw(raw.raise_progress) ? raw.raise_progress : {};
   return [
-    raw.defaulted === true ? "该 agent 有未按期归还的记录，永久有效，不能再借款。" : "",
-    raw.owner_defaulted === true ? "该 agent 的 owner 地址有未按期归还的记录，名下 agent 都不能再借款。" : "",
-    raw.line === null ? "该 agent 目前没有生效中的额度。" : "",
-    line.frozen === true ? "该额度已被冻结，不能新借款；已借的部分照常还款。" : "",
-    progress.blocked_by_late === true ? "曾有到期后才归还的记录，不能再提额。" : "",
+    raw.defaulted === true ? "This agent has a draw that was not repaid on time; the mark is permanent and it can no longer borrow." : "",
+    raw.owner_defaulted === true
+      ? "This agent's owner address has a draw that was not repaid on time; none of its agents can borrow."
+      : "",
+    raw.line === null ? "This agent has no credit line in effect right now." : "",
+    line.frozen === true ? "This credit line is frozen: no new draws; what is already drawn is repaid as usual." : "",
+    progress.blocked_by_late === true ? "A draw was repaid after its due time, so the line can no longer be raised." : "",
   ].filter((s) => s !== "");
 }
 

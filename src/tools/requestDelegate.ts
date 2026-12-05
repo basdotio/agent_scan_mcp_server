@@ -34,10 +34,10 @@ const DESCRIPTION = describe(
 /** delegate or clear, exactly one; the zero address only through clear. */
 function delegateOf(delegate: string | undefined, clear: true | undefined): string {
   if ((delegate === undefined) === (clear === undefined)) {
-    throw new CreditInputError("请二选一：用 delegate 给出要设的代理地址，或传 clear: true 清除现有的代理地址。");
+    throw new CreditInputError("Give exactly one: delegate with the address to set, or clear: true to remove the current delegate.");
   }
   if (clear) return ZERO_ADDRESS;
-  if (isZeroAddress(delegate!)) throw new CreditInputError("不能把零地址设为代理地址；要清除请传 clear: true。");
+  if (isZeroAddress(delegate!)) throw new CreditInputError("The zero address cannot be a delegate; to remove the delegate, pass clear: true.");
   return delegate!;
 }
 

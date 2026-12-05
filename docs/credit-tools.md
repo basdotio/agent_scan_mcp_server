@@ -33,7 +33,7 @@
 | `AGENT_SCAN_CREDIT_MAX_PRINCIPAL` | `request_borrow`（借款额）与 `request_repay`（在借列表里的本金）共用：单笔本金上限，$U 最小单位整数 | `25000000000000000000`（25 U，最高档） |
 | `AGENT_SCAN_CREDIT_MAX_FEE_BPS` | `request_borrow`（calldata 的 `maxFee`）与 `request_repay`（在借列表里的费用）共用：费用上限，占本金的基点（`0..10000`） | `500`（5%；部署参数是每 30 天 1%、期限最长 30 天） |
 
-- 七个部署变量（链 ID、四个合约地址、root、押金金额）**全设或全不设**。全不设：服务照常启动（7 个查询工具不受影响），7 个信用工具对任何调用都返回"BAS Credit 工具未配置"的错误，不请求后端、不返回任何交易或同意书（fail closed），启动日志告警。只设了一部分、链 ID 不是 56/97、地址不是非零 20 字节、混合大小写但 EIP-55 校验和不对、四个合约地址有重复、root 编号不是正整数、押金金额不是正的最小单位整数（`5.0`、`5e18` 都不行）：启动直接失败并指出是哪个变量。
+- 七个部署变量（链 ID、四个合约地址、root、押金金额）**全设或全不设**。全不设：服务照常启动（7 个查询工具不受影响），7 个信用工具对任何调用都返回 "BAS Credit tools are not configured …" 的错误，不请求后端、不返回任何交易或同意书（fail closed），启动日志告警。只设了一部分、链 ID 不是 56/97、地址不是非零 20 字节、混合大小写但 EIP-55 校验和不对、四个合约地址有重复、root 编号不是正整数、押金金额不是正的最小单位整数（`5.0`、`5e18` 都不行）：启动直接失败并指出是哪个变量。
 - 地址统一按小写比较。EIP-712 的 `name` / `version` 用合约常量：资金池 `"BAS Credit"` / `"1"`（同意书的域）；金库 `"BAS Credit Treasury"` / `"1"` 只用于后端签的邀请，owner 不签，本服务不涉及。
 - 本地联调（`e2e-local`，链 97）把 `state/deployment.env` 里的 `POOL`、`TREASURY`、`BOND`、`ASSET`、`ROOT_ID` 对应设上，押金金额填 `5000000000000000000`。
 
@@ -56,7 +56,7 @@
   - 借款 `borrow` 发往资金池；开额度 `firstLine` 发往金库。
   - 设代理 `setDelegate`、退出 `leave` 发往资金池。
 - 同意书（eligibility 返回的、以及 `request_line` 收到的整个 EIP-712 对象）：域的 `name == "BAS Credit"`、`version == "1"`、`chainId` 等于配置、`verifyingContract` 是资金池，域里不能有别的字段；`types` 只能有 `EIP712Domain` 与 `Consent` 两项，字段名、类型、顺序与合约完全一致；`agentId` 是本 agent，`sponsorId` 是配置的 root，`maxPremiumBps == 0`。`request_line` 只收到 `message` 时也在本地查 `agentId`、`sponsorId`、溢价和是否过期，再请求后端。
-- 被拒时返回"后端返回的交易或同意书不是发往本服务配置的 BAS Credit 合约（或链 ID 不符）"之类的说明，细节只记服务端日志。
+- 被拒时返回 "The backend returned a transaction or consent that does not target the BAS Credit contracts this service is configured for …" 之类的说明，细节只记服务端日志。
 
 ### 金额与 calldata 核对
 
@@ -83,26 +83,26 @@
 
 ## 对外用词与可见字段（§10）
 
-- 面向 owner 的文案（`message`、`instructions`、`status_notes`、提醒）用"额度""还款记录""未按期归还"，不出现"贷款""借贷""收益""信用分""违约"。字段名沿用接口的技术名。
-- `credit_record` 不输出 `score_onchain`；无记录时只返回 `agent_id`、`agent_uid`、`name`、`has_record: false`。
+- 面向 owner 的文案（`message`、`instructions`、`status_notes`、提醒、错误说明）**一律英文**（2026-12-05 起，spec §10.3），与工具描述一致，由 agent 按用户的语言转述。用词：额度 "credit line"、还款记录 "repayment record"、未按期归还 "not repaid on time"；不出现 "loan"、"lending"、"yield"、"credit score"、"default"（`loan_id`、`defaultable_at` 等技术字段名除外）。`test/credit/safety.test.ts` 检查 `src/` 注释以外没有中文字符，各工具测试用 `FORBIDDEN_WORDS`（按词边界的英文禁用词）检查返回文本。
+- `credit_record` 不输出 `score_onchain`；无记录时只返回 `agent_id`、`agent_uid`、`name`、`exists`、`has_record: false`（`exists: false` 时另附 `status_notes` 说明该编号未注册）。
 - `credit_eligibility` / `request_line` 只输出每项检查的 `{id, status}`（`pass` / `fail` / `skipped`），丢弃其他任何原始数据。后端 `notes`（固定英文句子）原样附上，按数据对待。
-- `request_borrow` 不透出后端英文 `advice`，改用报价里的结构化字段生成中文建议。
+- `request_borrow` 不透出后端英文 `advice`，改用报价里的结构化字段生成英文建议。
 - 所有映射都是白名单：后端多给的字段不会透出。
 
 ## 到期与逾期提醒（§9.4）
 
-每个工具在返回末尾附一个文本块（`提醒：`），逐笔列出该 agent 的在借：
+每个工具在返回末尾附一个文本块（`Reminders:`），逐笔列出该 agent 的在借：
 
-- 未到期：`loan_id 7（借 5 U，应还 5.023333333333333333 U）将于 2026-12-20 08:00 UTC 到期；2026-12-13 08:00 UTC 之后、到期前归还才计入合格还款`
-- 已逾期、宽限期内：`loan_id 7（…）已逾期，宽限期到 …，之后任何人可将其标记为未按期归还，标记永久有效`
-- 宽限期已过：`… 现在任何人都可将其标记为未按期归还，标记永久有效，请尽快还款`
+- 未到期：`loan_id 7 (borrowed 5 U, due 5.023333333333333333 U) is due at 2026-12-20 08:00 UTC; repaying after 2026-12-13 08:00 UTC and by the due time counts as a qualifying repayment`
+- 已逾期、宽限期内：`loan_id 7 (…) is past due; the grace period runs until …, after that anyone may mark it not repaid on time, and the mark is permanent`
+- 宽限期已过：`… is past due and its grace period ended at …: anyone may now mark it not repaid on time, and the mark is permanent. Repay it now`
 - 末尾一行告诉 owner 用 `request_repay` 加上面的 `loan_id` 还款。
 
 数据来源：`GET /agent/credit/loans?agent_id=&status=active&page=1&page_size=100`，取每笔的 `loan_id`、`principal`、`fee`（应还 = 本金 + 费用）、`due_at`、`defaultable_at`、`qualifies_after`。
 
-- `credit_eligibility`、`request_line`、`request_borrow`、`request_delegate`、`request_leave` 各调一次；`request_repay` 用报价回显的 `agent_id` 调（同一份列表也用来核对应还金额）。查询失败时提示"暂时无法确认是否有在借"。
+- `credit_eligibility`、`request_line`、`request_borrow`、`request_delegate`、`request_leave` 各调一次；`request_repay` 用报价回显的 `agent_id` 调（同一份列表也用来核对应还金额）。查询失败时提示 "Could not confirm right now whether this agent has outstanding borrowings …"。
 - 出错路径也附提醒（spec §9.4）：上面四个工具在后端已被请求之后的拒绝（报价或交易不符、同意书不符、gas 过低、后端内部错误等）返回 `isError`，第一块是错误说明，最后一块仍是提醒。`request_repay` 的业务拒绝（`LOAN_NOT_FOUND` 等）不带 agent，无从提醒；本地入参校验失败（不请求后端）也不附提醒。
-- `NEED_BOND` 没有附上缴押金交易时（line 的拒绝没带 `bond_transactions`，或 eligibility 意外以 `code: 1` 返回），提示改为"重新调用 credit_eligibility 获取缴押金的两笔交易"，不再指向不存在的 `bond_transactions`。
+- `NEED_BOND` 没有附上缴押金交易时（line 的拒绝没带 `bond_transactions`，或 eligibility 意外以 `code: 1` 返回），提示改为再调用 credit_eligibility 取缴押金的两笔交易，不再指向不存在的 `bond_transactions`。
 - `credit_record` 只在 `check` 的 `repayment.active_loans > 0` 时调，并在记录里输出 `active_loans_detail`；查询失败时退回 `check` 的汇总字段（`active_loans`、`principal_out_usd`、`next_due_at`、`past_due`），并说明暂时取不到每笔的 `loan_id`。
 - 是否计入合格还款只看后端给的 `qualifies_after`，不按"借出 + 7 天"推算（测试网的合格持有期只有 20 分钟）：是时间则此后、到期前归还才计入；为 `null` 或晚于 `due_at` 视为这笔永远不计入；缺失时不做任何说明。
 
@@ -124,7 +124,7 @@
 
 ### 原因码
 
-后端原因码表里的每个码都有对应的中文提示（`src/credit/reasons.ts`，测试比对整张表）：开额度检查（`AGENT_NOT_FOUND`、`IS_ROOT`、`AGENT_DEFAULTED`、`ALREADY_LINED`、`OWNER_DEFAULTED`、`OWNER_HAS_LINE`、`OWNER_LIFETIME_LIMIT`、`POOL_PAUSED`、`TREASURY_FULL`、`EPOCH_FULL`、`TRUST_FULL`、`BLOCKED`、`BAD_CONSENT`、`BAD_SIGNATURE`、`INVITE_PENDING`、`RATE_LIMITED`、`NEED_BOND`、`AGENT_ID_USED`、`INVITES_PAUSED`）、请求与服务（`INVALID_REQUEST`、`CREDIT_UNAVAILABLE`）、借款（`NO_LINE`、`OWNER_CHANGED`、`LINE_FROZEN`、`BOND_MISSING`、`LOAN_SIZE_OUT_OF_RANGE`、`TERM_OUT_OF_RANGE`、`INSUFFICIENT_CAPACITY`、`INSUFFICIENT_LIQUIDITY`）、还款（`LOAN_NOT_FOUND`、`LOAN_NOT_ACTIVE`）、设代理与退出（`DELEGATE_IS_OWNER`、`DELEGATE_UNCHANGED`、`LOAN_OPEN`；`LOAN_OPEN` 的 `next_step` 为 `repay_loans`，提示先用 `request_repay` 还清）。`EPOCH_FULL`、`TRUST_FULL` 带上 `retry_at` 的时间；`INVITE_PENDING` 按是否附了交易给两种说法。未知原因码显示通用提示并带上原因码。
+后端原因码表里的每个码都有对应的英文提示（`src/credit/reasons.ts`，测试比对整张表）：开额度检查（`AGENT_NOT_FOUND`、`IS_ROOT`、`AGENT_DEFAULTED`、`ALREADY_LINED`、`OWNER_DEFAULTED`、`OWNER_HAS_LINE`、`OWNER_LIFETIME_LIMIT`、`POOL_PAUSED`、`TREASURY_FULL`、`EPOCH_FULL`、`TRUST_FULL`、`BLOCKED`、`BAD_CONSENT`、`BAD_SIGNATURE`、`INVITE_PENDING`、`RATE_LIMITED`、`NEED_BOND`、`AGENT_ID_USED`、`INVITES_PAUSED`）、请求与服务（`INVALID_REQUEST`、`CREDIT_UNAVAILABLE`）、借款（`NO_LINE`、`OWNER_CHANGED`、`LINE_FROZEN`、`BOND_MISSING`、`LOAN_SIZE_OUT_OF_RANGE`、`TERM_OUT_OF_RANGE`、`INSUFFICIENT_CAPACITY`、`INSUFFICIENT_LIQUIDITY`）、还款（`LOAN_NOT_FOUND`、`LOAN_NOT_ACTIVE`）、设代理与退出（`DELEGATE_IS_OWNER`、`DELEGATE_UNCHANGED`、`LOAN_OPEN`；`LOAN_OPEN` 的 `next_step` 为 `repay_loans`，提示先用 `request_repay` 还清）。`EPOCH_FULL`、`TRUST_FULL` 带上 `retry_at` 的时间；`INVITE_PENDING` 按是否附了交易给两种说法。未知原因码显示通用提示并带上原因码。
 
 ## 测试
 

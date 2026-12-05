@@ -7,7 +7,8 @@ import { usdToUnits } from "./amount.js";
 import { CreditUpstreamError, UPSTREAM_DATA_REFUSED } from "./errors.js";
 
 export const QUOTE_MISMATCH =
-  "后端返回的报价或交易与请求不一致，为安全起见没有返回交易。请重新调用；如果持续出现请联系我们。";
+  "The quote or transaction the backend returned does not match the request, so for safety no transaction was " +
+  "returned. Call again; if it keeps happening, contact us.";
 
 /** `got` must be present and equal to `want`. */
 export function requireSame(field: string, got: string | undefined, want: string): void {

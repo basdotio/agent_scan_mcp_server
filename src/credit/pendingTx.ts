@@ -46,8 +46,9 @@ export const MIN_DELEGATE_GAS = 100_000;
 export const MIN_LEAVE_GAS = 450_000;
 
 export const GAS_TOO_LOW =
-  "后端给的建议 gas 上限低于这笔交易实测所需的最低值，按它发出会失败（gas 照扣）。为安全起见没有返回交易，" +
-  "请稍后重试；如果持续出现请联系我们。";
+  "The gas limit the backend suggested is below the measured minimum for this transaction, so sending it would " +
+  "fail (and the gas would still be spent). For safety no transaction was returned. Try again later; if it keeps " +
+  "happening, contact us.";
 
 /** Refuse a suggested gas limit under the measured minimum for this call. */
 export function requireGasAtLeast(what: string, tx: PendingTx, min: number): void {

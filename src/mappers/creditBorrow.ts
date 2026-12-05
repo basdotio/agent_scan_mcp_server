@@ -62,8 +62,9 @@ interface BorrowQuoteOut {
 function requireMaxFeeWithinCap(amount: string, maxFee: string, caps: CreditCaps): void {
   if (!overFeeCap(BigInt(amount), BigInt(maxFee), caps)) return;
   throw new CreditUpstreamError(
-    `借款交易里的费用上限（maxFee）是 ${formatU(maxFee)} U，超过借款额 ${formatU(amount)} U 的 ` +
-      `${feeCapText(caps)}（本服务独立于后端设置的费用上限），为安全起见没有返回借款交易。请联系我们核实。`,
+    `The fee cap in the borrow transaction (maxFee) is ${formatU(maxFee)} U, more than ${feeCapText(caps)} of ` +
+      `the ${formatU(amount)} U drawn (this service's own fee cap, independent of the backend), so for safety no ` +
+      "borrow transaction was returned. Contact us to look into it.",
     `borrow: maxFee ${maxFee} over ${caps.maxFeeBps} bps of amount ${amount}`,
   );
 }
@@ -139,33 +140,38 @@ function buildQuote(data: Raw, req: BorrowRequest, fee: string, due: string): Bo
 function borrowInstructions(q: BorrowQuoteOut, tx: PendingTx): string[] {
   const due =
     q.due_at !== undefined
-      ? `到期时间约 ${formatUtc(q.due_at)}（以上链区块时间为准）` +
+      ? `Due at about ${formatUtc(q.due_at)} (the block that includes the draw fixes the exact time)` +
         (q.defaultable_at !== undefined
-          ? `；宽限期到约 ${formatUtc(q.defaultable_at)}，之后任何人可将其标记为未按期归还，标记永久有效。`
-          : "；过了宽限期仍未归还，任何人可将其标记为未按期归还，标记永久有效。")
-      : "后端没有给出到期时间；过了到期时间和宽限期仍未归还，任何人可将其标记为未按期归还，标记永久有效。";
+          ? `; the grace period runs until about ${formatUtc(q.defaultable_at)}, after which anyone may mark it not repaid on time, and the mark is permanent.`
+          : "; if it is still not repaid after the grace period, anyone may mark it not repaid on time, and the mark is permanent.")
+      : "The backend gave no due time; if it is not repaid by the due time and the grace period, anyone may mark it not repaid on time, and the mark is permanent.";
   return [
-    `借 ${q.principal_u} U，期限 ${q.term_days} 天，费用 ${q.fee_u} U（提前还也收全额费用），到期应还 ${q.due_u} U。`,
-    `收款地址：${q.to}（可以是任意地址，请 owner 核对）。`,
+    `Borrow ${q.principal_u} U for ${q.term_days} day(s), fee ${q.fee_u} U (the full fee is charged even if repaid early); ${q.due_u} U is due.`,
+    `Recipient: ${q.to} (any address can receive it; the owner should confirm it).`,
     due,
     termAdvice(q),
-    `由 owner 或其代理地址发出，建议 gas ${tx.gas}，不要调低，否则交易会失败。`,
+    `Sent by the owner or its delegate, with a gas limit of ${tx.gas}; do not lower it, or the transaction fails.`,
     bawTxHint(tx.chain_id),
     HOSTED_NOTICE,
   ];
 }
 
-/** Credit spec F-2 "合格规则", from the quote's own fields. */
+/** Credit spec F-2 qualifying rule, from the quote's own fields. */
 function termAdvice(q: BorrowQuoteOut): string {
   const recommend =
-    q.recommended_min_term_days !== undefined ? `建议期限至少 ${q.recommended_min_term_days} 天。` : "";
+    q.recommended_min_term_days !== undefined ? ` A term of at least ${q.recommended_min_term_days} days is recommended.` : "";
   if (q.counts_toward_qualified === undefined) {
-    return "后端没有说明这笔是否计入合格还款（提额条件之一）。" + recommend;
+    return "The backend did not say whether this draw counts as a qualifying repayment (one of the conditions for a higher line)." + recommend;
   }
   if (!q.counts_toward_qualified) {
-    return `期限太短，这笔不会计入合格还款（对提额没有帮助）。${recommend}`;
+    return `The term is too short: this draw will not count as a qualifying repayment (it does not help toward a higher line).${recommend}`;
   }
-  const after = q.qualifies_after !== undefined ? `在 ${formatUtc(q.qualifies_after)} 之后、` : "借满合格持有期后、";
-  const base = `${after}到期前归还，这笔会计入合格还款（提额条件之一）；到期后才还也计入，但会降额，并永久不能再提额。`;
-  return q.meets_recommendation === false ? `${base}这个期限能按时又合格归还的时间窗口很窄。${recommend}` : base;
+  const after =
+    q.qualifies_after !== undefined ? `after ${formatUtc(q.qualifies_after)}` : "after the qualifying hold has passed";
+  const base =
+    `Repaid ${after} and by the due time, this draw counts as a qualifying repayment (one of the conditions for a ` +
+    "higher line); repaying after the due time still counts, but lowers the line and ends future raises for good.";
+  return q.meets_recommendation === false
+    ? `${base} With this term the window to repay both on time and qualifying is narrow.${recommend}`
+    : base;
 }

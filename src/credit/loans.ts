@@ -17,10 +17,12 @@ import { EMPTY_LOAN_STATUS, type LoanStatus } from "./reminders.js";
 const MAX_COUNT = 1_000;
 
 /** Shown when we could not confirm whether the agent has active borrowings. */
-export const LOAN_STATUS_UNKNOWN = "暂时无法确认该 agent 是否有在借；如有，请用 credit_record 查看到期时间和 loan_id。";
+export const LOAN_STATUS_UNKNOWN =
+  "Could not confirm right now whether this agent has outstanding borrowings; if it does, credit_record shows their due times and loan_id.";
 
 /** Shown when only the aggregate from `check` is known (no loan ids, no grace end). */
-export const LOAN_DETAIL_UNKNOWN = "暂时取不到每笔在借的 loan_id 和宽限期截止时间，请稍后再用 credit_record 查看。";
+export const LOAN_DETAIL_UNKNOWN =
+  "Could not get the loan_id and grace-period end of each outstanding borrowing right now; check credit_record again later.";
 
 /**
  * The agent's active borrowings. Undefined when the lookup failed or the

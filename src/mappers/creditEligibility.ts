@@ -60,7 +60,8 @@ const ConsentTypedData = z.object({
 export type ConsentTypedData = z.infer<typeof ConsentTypedData>;
 
 const CONSENT_REFUSED =
-  "后端给出的同意书不符合预期，为安全起见没有返回给 owner 签名。请稍后重试；如果持续出现请联系我们。";
+  "The consent the backend returned is not as expected, so for safety it was not passed on for the owner to " +
+  "sign. Try again later; if it keeps happening, contact us.";
 
 /**
  * The EIP-712 consent for the owner to sign. Refused unless the domain is the
@@ -109,8 +110,8 @@ export function toBondTransactions(raw: unknown, agentId: string, dep: CreditDep
 export function bondInstructions(bond: BondTransactions): string[] {
   const amountU = bond.amountU;
   return [
-    `先缴押金：owner 依次发出 bond_transactions 里的两笔交易——第一笔授权押金合约取走 ${amountU} U，` +
-      "第二笔缴押金（只能由 owner 发出）。两笔都上链后再继续。",
+    "Bond first: the owner sends the two transactions in bond_transactions in order: the first lets the bond " +
+      `contract take ${amountU} U, the second deposits the bond (only the owner can send it). Continue once both are on chain.`,
     bawTxHint(bond.transactions[0].chain_id),
     HOSTED_NOTICE,
   ];
@@ -171,24 +172,26 @@ function eligibilityInstructions(
       ? []
       : bond
         ? bondInstructions(bond)
-        : ["该 agent 需要先缴押金，但后端这次没有返回缴押金的交易。请稍后重新调用 credit_eligibility。"];
+        : ["This agent needs a bond first, but the backend did not return the bond transactions this time. Call credit_eligibility again later."];
   return [...bondSteps, ...consentSteps(consent)];
 }
 
 function consentSteps(consent: ConsentTypedData | null): string[] {
   if (!consent) {
-    return ["后端这次没有返回待签的同意书，暂时无法继续。请稍后重新调用 credit_eligibility。"];
+    return ["The backend did not return a consent to sign this time, so this cannot continue yet. Call credit_eligibility again later."];
   }
   const deadline = optTimestamp(consent.message.deadline);
   return [
-    "请 owner 本人用 EIP-712 签署 consent：同意由 BAS Credit 金库为该 agent 提供额度担保，签名本身不转移资金。" +
-      (deadline !== undefined ? `同意书有效期到 ${formatUtc(deadline)}。` : ""),
-    "Binance Agentic Wallet：先在 Binance App 打开开发者模式（Agentic Wallet 管理页 → 右上角设置 → Developer Mode，" +
-      "用 `baw wallet settings --json` 确认 devMode.enabled 为 true），再用 " +
-      `\`baw sign-message preview --binanceChainId ${consent.domain.chainId} --signType EIP712 --message '${BAW_EIP712_MESSAGE}'\`` +
-      " 预览（--message 要传带钱包地址的完整签名请求，不能只传 consent），owner 确认后 `execute`。" +
-      " `baw sign-message execute --json` returns `signature` (hex without 0x) and `signatureRecovery`: pass them " +
-      "to request_line as consent_sig and consent_sig_recovery.",
-    "签好后调用 request_line（agent_id、consent、consent_sig），拿到开额度的待发交易，由 owner 自己发出并支付 gas。",
+    "The owner signs the consent with EIP-712 themselves: it agrees that the BAS Credit treasury sponsors a " +
+      "credit line for this agent; the signature itself moves no funds." +
+      (deadline !== undefined ? ` The consent is valid until ${formatUtc(deadline)}.` : ""),
+    "Binance Agentic Wallet: first turn on Developer Mode in the Binance App (Agentic Wallet page → settings at " +
+      "the top right → Developer Mode; check with `baw wallet settings --json` that devMode.enabled is true), then " +
+      `preview with \`baw sign-message preview --binanceChainId ${consent.domain.chainId} --signType EIP712 --message '${BAW_EIP712_MESSAGE}' --json\`` +
+      " (--message must be the whole signing request naming the wallet, not the consent alone). After the owner " +
+      "confirms, run `baw sign-message execute --requestId <requestId> --json`: it returns `signature` (hex " +
+      "without 0x) and `signatureRecovery`; pass them to request_line as consent_sig and consent_sig_recovery.",
+    "Once signed, call request_line (agent_id, consent, consent_sig) to get the transaction that opens the line; " +
+      "the owner sends it and pays the gas.",
   ];
 }

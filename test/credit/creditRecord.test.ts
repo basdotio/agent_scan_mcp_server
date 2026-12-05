@@ -54,8 +54,8 @@ describe("credit_record", () => {
     expect(allText(res)).not.toMatch(/score|113|leak\.example/);
 
     const tail = lastBlock(res);
-    expect(tail).toContain(`loan_id ${LOAN}（借 5 U，应还 5.023333333333333333 U）将于`);
-    expect(tail).toContain("计入合格还款");
+    expect(tail).toContain(`loan_id ${LOAN} (borrowed 5 U, due 5.023333333333333333 U) is due at`);
+    expect(tail).toContain("counts as a qualifying repayment");
     expect(tail).toContain("request_repay");
   });
 
@@ -87,8 +87,8 @@ describe("credit_record", () => {
     });
 
     const tail = lastBlock(await client.callTool({ name: "credit_record", arguments: { agent_id: AGENT } }));
-    expect(tail).toContain(`loan_id ${LOAN}（借 5 U，应还 5.023333333333333333 U）已逾期，宽限期到`);
-    expect(tail).toContain("之后任何人可将其标记为未按期归还，标记永久有效");
+    expect(tail).toContain(`loan_id ${LOAN} (borrowed 5 U, due 5.023333333333333333 U) is past due; the grace period runs until`);
+    expect(tail).toContain("after that anyone may mark it not repaid on time, and the mark is permanent");
   });
 
   it("says when a borrowing can never count toward the qualified record (qualifies_after null)", async () => {
@@ -98,7 +98,7 @@ describe("credit_record", () => {
     });
     const res = await client.callTool({ name: "credit_record", arguments: { agent_id: AGENT } });
     expect(payload(res).records[0].active_loans_detail[0].qualifies_after).toBeNull();
-    expect(lastBlock(res)).toContain("不计入合格还款");
+    expect(lastBlock(res)).toContain("does not count as a qualifying repayment");
   });
 
   it("falls back to check's aggregate when the loans list is unavailable, and says so", async () => {
@@ -110,8 +110,8 @@ describe("credit_record", () => {
     expect(isError(res)).toBe(false);
     expect(payload(res).records[0]).not.toHaveProperty("active_loans_detail");
     const tail = lastBlock(res);
-    expect(tail).toContain("有 1 笔在借（5 U），将于");
-    expect(tail).toContain("暂时取不到每笔在借的 loan_id");
+    expect(tail).toContain("1 outstanding borrowing(s) (5 U), due at");
+    expect(tail).toContain("Could not get the loan_id");
   });
 
   it("returns only identity fields when the agent has no record, and skips the loans lookup", async () => {
@@ -151,8 +151,8 @@ describe("credit_record", () => {
       tx: `0x${"dd".repeat(32)}`,
     });
     const text = allText(res);
-    expect(text).toContain("未按期归还");
-    for (const w of FORBIDDEN_WORDS) expect(text).not.toContain(w);
+    expect(text).toContain("not repaid on time");
+    for (const w of FORBIDDEN_WORDS) expect(text).not.toMatch(w);
     expect(calls).toHaveLength(1); // nothing active → no loans lookup
   });
 
@@ -168,14 +168,14 @@ describe("credit_record", () => {
     const out = payload(res);
     expect(out.query).toBe(ADDR.owner);
     expect(out.records.map((r: { agent_id: string }) => r.agent_id)).toEqual(["2", "1"]);
-    expect(lastBlock(res)).toContain("agent_id 2：loan_id 9");
+    expect(lastBlock(res)).toContain("agent_id 2: loan_id 9");
   });
 
   it("says so instead of guessing when the list answer has no `agents`", async () => {
     const { client } = await connect({ [ROUTE.check]: () => ok([noRecordData("1")]) });
     const out = payload(await client.callTool({ name: "credit_record", arguments: { name: "example.ai" } }));
     expect(out.records).toEqual([]);
-    expect(out.note).toContain("格式不符合预期");
+    expect(out.note).toContain("not in the expected shape");
   });
 
   it("surfaces a business rejection (data.reason) as a friendly message", async () => {
@@ -186,7 +186,7 @@ describe("credit_record", () => {
     expect(isError(res)).toBe(false);
     const out = payload(res);
     expect(out).toMatchObject({ ok: false, reason: "CREDIT_UNAVAILABLE", next_step: "retry_later" });
-    expect(out.message).toContain("暂时不可用");
+    expect(out.message).toContain("temporarily unavailable");
     expect(allText(res)).not.toContain("internal detail"); // backend msg never echoed
   });
 
@@ -195,7 +195,7 @@ describe("credit_record", () => {
       const { client, calls } = await connect({ [ROUTE.check]: () => ok(data), [ROUTE.loans]: () => loansPage([loanItem()]) });
       const res = await client.callTool({ name: "credit_record", arguments: { agent_id: AGENT } });
       expect(isError(res)).toBe(true);
-      expect(allText(res)).toContain("不一致");
+      expect(allText(res)).toContain("does not match");
       expect(calls.map((c) => c.path)).toEqual([PATH.check]);
     }
   });
@@ -216,12 +216,12 @@ describe("credit_record", () => {
       expect(out.records).toHaveLength(8);
       expect(out.records[4].active_loans_detail).toBeDefined();
       expect(out.records[5]).not.toHaveProperty("active_loans_detail");
-      expect(out.loans_detail_note).toContain("另有 3 个 agent");
+      expect(out.loans_detail_note).toContain("3 more agent(s)");
       const tail = lastBlock(res);
-      expect(tail).toContain("agent_id 5：loan_id 105");
-      expect(tail).toContain("agent_id 6：有 1 笔在借"); // aggregate for the ones not fetched
-      expect(tail).toContain("另有 3 个 agent");
-      expect(tail).not.toContain("暂时取不到"); // not a lookup failure
+      expect(tail).toContain("agent_id 5: loan_id 105");
+      expect(tail).toContain("agent_id 6: 1 outstanding borrowing"); // aggregate for the ones not fetched
+      expect(tail).toContain("3 more agent(s)");
+      expect(tail).not.toContain("Could not get"); // not a lookup failure
     });
 
     it("the cap is configurable", async () => {
@@ -231,7 +231,7 @@ describe("credit_record", () => {
       );
       const out = payload(await client.callTool({ name: "credit_record", arguments: { address: ADDR.owner } }));
       expect(calls.filter((c) => c.path === PATH.loans)).toHaveLength(2);
-      expect(out.loans_detail_note).toContain("另有 6 个 agent");
+      expect(out.loans_detail_note).toContain("6 more agent(s)");
     });
 
     it("agents without active borrowings do not use up the cap", async () => {

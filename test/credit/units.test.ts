@@ -93,9 +93,9 @@ describe("pending tx (creditLineTx.go Transaction)", () => {
   });
 
   it("rejects a transaction on another chain or to another contract than configured", () => {
-    expect(() => check({ ...good, chain_id: "97" })).toThrow(/配置/);
-    expect(() => check(good, "97")).toThrow(/配置/);
-    expect(() => check({ ...good, to: ADDR.token })).toThrow(/配置/);
+    expect(() => check({ ...good, chain_id: "97" })).toThrow(/configured/);
+    expect(() => check(good, "97")).toThrow(/configured/);
+    expect(() => check({ ...good, to: ADDR.token })).toThrow(/configured/);
   });
 
   it("lists must have exactly one transaction per target, each to its own contract", () => {
@@ -265,42 +265,42 @@ describe("reminders (spec §9.4)", () => {
       },
       now,
     );
-    expect(lines[0]).toBe("loan_id 1（借 5 U，应还 5.02 U）将于 2027-01-17 08:00 UTC 到期");
+    expect(lines[0]).toBe("loan_id 1 (borrowed 5 U, due 5.02 U) is due at 2027-01-17 08:00 UTC");
     expect(lines[1]).toBe(
-      "loan_id 2（借 5 U）已逾期，宽限期到 2027-01-17 08:00 UTC，之后任何人可将其标记为未按期归还，标记永久有效",
+      "loan_id 2 (borrowed 5 U) is past due; the grace period runs until 2027-01-17 08:00 UTC, after that anyone may mark it not repaid on time, and the mark is permanent",
     );
-    expect(lines[2]).toContain("宽限期已于");
-    expect(lines[2]).toContain("现在任何人都可将其标记为未按期归还");
+    expect(lines[2]).toContain("grace period ended at");
+    expect(lines[2]).toContain("anyone may now mark it not repaid on time");
     expect(lines[3]).toContain("request_repay");
   });
 
   it("says when repaying starts to count, from qualifies_after only", () => {
     const loan = { loanId: "1", dueAt: now + 5 * DAY };
     expect(buildReminders({ ...base, count: 1, loans: [{ ...loan, qualifiesAfter: now + DAY }] }, now)[0]).toBe(
-      "loan_id 1将于 2027-01-20 08:00 UTC 到期；2027-01-16 08:00 UTC 之后、到期前归还才计入合格还款",
+      "loan_id 1 is due at 2027-01-20 08:00 UTC; repaying after 2027-01-16 08:00 UTC and by the due time counts as a qualifying repayment",
     );
     expect(buildReminders({ ...base, count: 1, loans: [{ ...loan, qualifiesAfter: now - DAY }] }, now)[0]).toContain(
-      "现在到到期前归还都计入合格还款",
+      "repaying any time from now until it is due counts as a qualifying repayment",
     );
     expect(buildReminders({ ...base, count: 1, loans: [{ ...loan, qualifiesAfter: null }] }, now)[0]).toContain(
-      "不计入合格还款",
+      "does not count as a qualifying repayment",
     );
-    expect(buildReminders({ ...base, count: 1, loans: [loan] }, now)[0]).not.toContain("合格");
+    expect(buildReminders({ ...base, count: 1, loans: [loan] }, now)[0]).not.toContain("qualifying");
   });
 
   it("aggregate fallback when only the summary fields are known", () => {
     expect(buildReminders({ ...base, count: 2, principalOutU: "10", nextDueAt: now + DAY }, now)).toEqual([
-      "有 2 笔在借（合计 10 U），最近一笔将于 2027-01-16 08:00 UTC 到期",
+      "2 outstanding borrowing(s) (total 10 U), the next one is due at 2027-01-16 08:00 UTC",
     ]);
     const overdue = buildReminders({ ...base, count: 1, principalOutU: "5", nextDueAt: now - DAY, pastDue: true }, now);
-    expect(overdue[0]).toContain("已逾期");
-    expect(overdue[0]).toContain("宽限期结束后任何人可将其标记为未按期归还，标记永久有效");
+    expect(overdue[0]).toContain("is past due");
+    expect(overdue[0]).toContain("once the grace period ends anyone may mark it not repaid on time, and the mark is permanent");
   });
 
   it("mentions borrowings it has no detail for", () => {
     const lines = buildReminders({ ...base, count: 2, loans: [{ loanId: "7", dueAt: now + DAY }] }, now);
-    expect(lines[0]).toBe("loan_id 7将于 2027-01-16 08:00 UTC 到期");
-    expect(lines[1]).toContain("另有 1 笔在借");
+    expect(lines[0]).toBe("loan_id 7 is due at 2027-01-16 08:00 UTC");
+    expect(lines[1]).toContain("1 more outstanding borrowing(s)");
   });
 
   it("never uses the wording §10.3 rules out", () => {
@@ -309,7 +309,7 @@ describe("reminders (spec §9.4)", () => {
         loans: [{ loanId: "1", amountU: "5", dueAt: now - DAY, defaultableAt: now - 1 }] },
       now,
     );
-    for (const w of FORBIDDEN_WORDS) expect(lines.join("")).not.toContain(w);
+    for (const w of FORBIDDEN_WORDS) expect(lines.join("")).not.toMatch(w);
   });
 });
 
@@ -330,7 +330,7 @@ describe("reason codes (credit_line_api.md table)", () => {
   it("messages avoid the wording §10.3 rules out", () => {
     for (const code of BACKEND_CODES) {
       const text = reasonMessage(code, { retryAt: 1_800_000_000, hasTransaction: true }) + reasonMessage(code);
-      for (const w of FORBIDDEN_WORDS) expect(text, code).not.toContain(w);
+      for (const w of FORBIDDEN_WORDS) expect(text, code).not.toMatch(w);
     }
   });
 });

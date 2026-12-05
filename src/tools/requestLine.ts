@@ -60,24 +60,30 @@ const DEADLINE_SAFETY_SEC = 60;
 function checkConsent(input: ConsentInputValue, agentId: string, dep: CreditDeployment): ConsentMessageInput {
   const consent = consentMessageOf(input);
   if (BigInt(consent.agentId).toString() !== agentId) {
-    throw new CreditInputError("同意书里的 agentId 与 agent_id 不一致，请用 credit_eligibility 为这个 agent 重新获取同意书。");
+    throw new CreditInputError(
+      "The consent's agentId does not match agent_id; get a new consent for this agent with credit_eligibility.",
+    );
   }
   if (BigInt(consent.maxPremiumBps) !== 0n) {
-    throw new CreditInputError("同意书的 maxPremiumBps 必须为 0。请不要签署要求溢价的同意书，用 credit_eligibility 重新获取。");
+    throw new CreditInputError(
+      "The consent's maxPremiumBps must be 0. Do not sign a consent that asks for a premium; get a new one with credit_eligibility.",
+    );
   }
   if (BigInt(consent.sponsorId).toString() !== dep.rootId) {
     throw new CreditInputError(
-      "同意书的 sponsorId 不是 BAS Credit 金库的担保身份。请不要签署这份同意书，用 credit_eligibility 重新获取。",
+      "The consent's sponsorId is not the BAS Credit treasury's sponsor identity. Do not sign this consent; get a new one with credit_eligibility.",
     );
   }
   if ("message" in input && envelopeMismatch(input, dep) !== undefined) {
     throw new CreditInputError(
-      "同意书的签名域或类型与本服务配置的 BAS Credit 资金池不符（名称、版本、链 ID、合约地址或字段）。" +
-        "请不要签署这份同意书，用 credit_eligibility 重新获取。",
+      "The consent's signing domain or types do not match the BAS Credit pool this service is configured for " +
+        "(name, version, chain ID, contract address or fields). Do not sign this consent; get a new one with credit_eligibility.",
     );
   }
   if (BigInt(consent.deadline) <= BigInt(nowSeconds() + DEADLINE_SAFETY_SEC)) {
-    throw new CreditInputError("同意书已过期或即将过期，请重新调用 credit_eligibility 获取新的同意书，由 owner 重新签名。");
+    throw new CreditInputError(
+      "The consent has expired or is about to; call credit_eligibility again for a new consent and have the owner sign it again.",
+    );
   }
   return consent;
 }

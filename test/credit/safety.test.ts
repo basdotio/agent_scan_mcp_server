@@ -77,7 +77,7 @@ describe("credit tool registration", () => {
     const tools = await listTools();
     for (const name of CREDIT_TOOLS) {
       const d = (tools.find((t) => t.name === name)!.description ?? "").replace(/loan_id/g, "");
-      for (const w of FORBIDDEN_WORDS) expect(d).not.toContain(w);
+      for (const w of FORBIDDEN_WORDS) expect(d).not.toMatch(w);
       expect(d).not.toMatch(/\bloans?\b|lending|yield|credit score|\bdefault/i);
     }
   });
@@ -128,6 +128,26 @@ describe("backend routes", () => {
       // request_repay also reads check (frozen line / marked agent) for the repay gas floor
       const extra = name === "request_repay" ? ["GET /agent/credit/check"] : [];
       expect(calls.map((c) => `${c.method} ${c.path}`), name).toEqual([route, "GET /agent/credit/loans", ...extra]);
+    }
+  });
+});
+
+describe("owner-facing text is English (spec §10.3, 2026-12-05)", () => {
+  function sourceFiles(dir: string): string[] {
+    return readdirSync(dir).flatMap((f) => {
+      const p = join(dir, f);
+      return statSync(p).isDirectory() ? sourceFiles(p) : p.endsWith(".ts") ? [p] : [];
+    });
+  }
+
+  it("no CJK ideograph appears in src/ outside comments", () => {
+    for (const file of sourceFiles(fileURLToPath(new URL("../../src", import.meta.url)))) {
+      const code = readFileSync(file, "utf8")
+        .replace(/\/\*[\s\S]*?\*\//g, "") // block comments
+        .split("\n")
+        .map((line) => line.replace(/(^|[^:])\/\/.*$/, "$1")) // line comments (not the // in http://)
+        .join("\n");
+      expect(code, file).not.toMatch(/[\u4e00-\u9fff]/);
     }
   });
 });

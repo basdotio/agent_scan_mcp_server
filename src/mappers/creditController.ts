@@ -66,11 +66,11 @@ export function toDelegateQuote(data: Raw, req: DelegateRequest, dep: CreditDepl
   requireGasAtLeast("setDelegate", transaction, MIN_DELEGATE_GAS);
 
   const what = clears
-    ? [`清除代理地址${current ? ` ${current}` : ""}：清除后只有 owner 能借款和退出额度。`]
+    ? [`Remove the delegate${current ? ` ${current}` : ""}: afterwards only the owner can borrow and leave the credit line.`]
     : [
-        `把 ${req.delegate} 设为 agent ${req.agentId} 的代理地址${current ? `，替换现在的代理地址 ${current}` : ""}。`,
-        "代理地址可以用这条额度借款、退出额度，不能签同意书；NFT 转手后自动失效。每个 agent 只有一个代理地址，" +
-          "请只设成 owner 自己控制的钱包。",
+        `Make ${req.delegate} the delegate of agent ${req.agentId}${current ? `, replacing the current delegate ${current}` : ""}.`,
+        "A delegate can draw on this credit line and leave it, but cannot sign the consent; it lapses when the NFT " +
+          "changes hands. Each agent has one delegate; set it only to a wallet the owner controls.",
       ];
   return {
     ok: true as const,
@@ -82,8 +82,8 @@ export function toDelegateQuote(data: Raw, req: DelegateRequest, dep: CreditDepl
     transaction,
     instructions: [
       ...what,
-      `这笔交易只能由当前 owner ${owner} 发出，别的地址发出会失败（gas 照扣）。`,
-      `建议 gas：${transaction.gas}。`,
+      `Only the current owner ${owner} can send this transaction; from any other address it fails (and the gas is still spent).`,
+      `Suggested gas: ${transaction.gas}.`,
       bawTxHint(transaction.chain_id),
       HOSTED_NOTICE,
     ],
@@ -114,12 +114,13 @@ function toLeaveBond(raw: unknown): LeaveBondOut | undefined {
 }
 
 function bondLine(bond: LeaveBondOut, owner: string, now: number): string {
-  const whose = bond.depositor.toLowerCase() === owner.toLowerCase() ? "" : "（不是现在的 owner）";
+  const whose = bond.depositor.toLowerCase() === owner.toLowerCase() ? "" : " (not the current owner)";
   const when =
-    bond.releasable_after !== undefined && bond.releasable_after > now ? `${formatUtc(bond.releasable_after)} 之后，` : "";
+    bond.releasable_after !== undefined && bond.releasable_after > now ? ` after ${formatUtc(bond.releasable_after)}` : "";
   return (
-    `押金 ${bond.amount_u} U 退回缴押金的地址 ${bond.depositor}${whose}：退出上链后，${when}` +
-    "由定时任务自动退回（任何人也都可以调用押金合约的 release 退回），不需要 owner 再操作。"
+    `The ${bond.amount_u} U bond goes back to the address that paid it, ${bond.depositor}${whose}: once the leave ` +
+    `is on chain, the keeper returns it automatically${when} (anyone may also call release on the bond contract); ` +
+    "the owner does not need to do anything."
   );
 }
 
@@ -143,9 +144,10 @@ export function toLeaveQuote(data: Raw, agentId: string, dep: CreditDeployment, 
 
   const lineU = formatU(line) ?? line;
   const whose = basLine
-    ? `这条 ${lineU} U 的 BAS Credit 额度整条退回金库`
-    : `这条额度来自另一个担保方（编号 ${sponsorId}），不是 BAS Credit 金库；${lineU} U 额度整条退回该担保方` +
-      "（押金合约只接受 BAS Credit 金库的额度或没有担保方的 agent，所以想在这里开额度要先退出）";
+    ? `the whole ${lineU} U BAS Credit line goes back to the treasury`
+    : `this line is from another sponsor (agent ID ${sponsorId}), not the BAS Credit treasury, and the whole ` +
+      `${lineU} U goes back to that sponsor (the bond contract only takes BAS Credit treasury lines or agents with ` +
+      "no sponsor, so leaving is how to open a line here)";
   return {
     ok: true as const,
     agent_id: agentId,
@@ -159,11 +161,11 @@ export function toLeaveQuote(data: Raw, agentId: string, dep: CreditDeployment, 
     ...(bond ? { bond } : {}),
     transaction,
     instructions: [
-      `退出后，${whose}，之后不能再借款；还款记录保留。以后想再用 BAS Credit，要重新调用 credit_eligibility 申请。`,
-      "退出不能撤销，请 owner 确认后再发。",
+      `After leaving, ${whose}, and the agent can no longer draw on it; the repayment record stays. Using BAS Credit again means applying again through credit_eligibility.`,
+      "Leaving cannot be undone; the owner should confirm before sending.",
       ...(bond ? [bondLine(bond, owner, now)] : []),
-      `由 owner ${owner}${delegate ? ` 或代理地址 ${delegate}` : ""} 发出，别的地址发出会失败（gas 照扣）。`,
-      `建议 gas：${transaction.gas}。退出要通知担保方，gas 上限低于约 412,000 会失败（gas 照扣），钱包自己估的不一定够，请按这里的值发。`,
+      `Sent by the owner ${owner}${delegate ? ` or the delegate ${delegate}` : ""}; from any other address it fails (and the gas is still spent).`,
+      `Suggested gas: ${transaction.gas}. Leaving notifies the sponsor, so a gas limit below about 412,000 fails (and the gas is still spent); the wallet's own estimate may fall short, so send it with this value.`,
       bawTxHint(transaction.chain_id),
       HOSTED_NOTICE,
     ],

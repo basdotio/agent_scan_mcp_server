@@ -51,7 +51,7 @@ describe("credit_eligibility", () => {
     expect(out).toMatchObject({ ok: true, agent_id: AGENT, status: "ready", next_step: "sign_consent" });
     expect(out.tier).toEqual({
       basis: "agent_id",
-      basis_label: "Agent ID（免押金）",
+      basis_label: "Agent ID (bond-free)",
       amount: U5,
       amount_u: "5",
       amount_usd: "5",
@@ -74,9 +74,9 @@ describe("credit_eligibility", () => {
     expect(out.consent.message.agentId).toBe(AGENT);
     expect(out.instructions.join("\n")).toContain("baw sign-message preview --binanceChainId 56");
     // Binance baw docs: --message is a full eth_signTypedData_v4 request [wallet, typedData]
-    expect(out.instructions.join("\n")).toContain('"method":"eth_signTypedData_v4","params":["<Agentic Wallet 地址>", <consent 的完整 JSON>]');
+    expect(out.instructions.join("\n")).toContain('"method":"eth_signTypedData_v4","params":["<Agentic Wallet address>", <the whole consent JSON>]');
     expect(out.instructions.join("\n")).toContain("Developer Mode");
-    for (const w of FORBIDDEN_WORDS) expect(allText(res)).not.toContain(w);
+    for (const w of FORBIDDEN_WORDS) expect(allText(res)).not.toMatch(w);
     expect(res.content).toHaveLength(1); // no active borrowings → no reminder block
   });
 
@@ -98,11 +98,11 @@ describe("credit_eligibility", () => {
       { chain_id: "56", to: ADDR.bond, data: deposit.data, value: "0", gas: 350000 },
     ]);
     const text = out.instructions.join("\n");
-    expect(text).toContain("先缴押金");
-    expect(text).toContain("授权押金合约取走 5 U");
+    expect(text).toContain("Bond first");
+    expect(text).toContain("lets the bond contract take 5 U");
     // spec §9.5: every baw example names the chain (56 / 97), or the wallet may send to the wrong one
     expect(text).toContain(
-      "baw contract-call preview --binanceChainId 56 --from <Agentic Wallet 地址> --to <to> --value 0 --inputData <data> --gasLimit <gas>",
+      "baw contract-call preview --binanceChainId 56 --from <Agentic Wallet address> --to <to> --value 0 --inputData <data> --gasLimit <gas>",
     );
     expect(text).toContain("baw wallet chains --json");
     expect(text).toContain("request_line");
@@ -115,7 +115,7 @@ describe("credit_eligibility", () => {
     });
     const res = await call(client);
     expect(isError(res)).toBe(true);
-    expect(allText(res)).toContain("不一致");
+    expect(allText(res)).toContain("does not match");
   });
 
   it("need_bond: refuses an approve whose spender is not the bond contract", async () => {
@@ -165,7 +165,7 @@ describe("credit_eligibility", () => {
       [ROUTE.eligibility]: () => eligibilityReady({ tier: { basis: "agent_id", amount_usd: "5", bonded: false } }),
       [ROUTE.loans]: () => noLoans(),
     });
-    expect(payload(await call(client)).tier).toEqual({ basis: "agent_id", basis_label: "Agent ID（免押金）", bonded: false });
+    expect(payload(await call(client)).tier).toEqual({ basis: "agent_id", basis_label: "Agent ID (bond-free)", bonded: false });
   });
 
   it("need_bond without a tier: the bond transactions are still checked against the configured amount", async () => {
@@ -185,7 +185,7 @@ describe("credit_eligibility", () => {
     });
     const out = payload(await call(client));
     expect(out).toMatchObject({ ok: false, reason: "OWNER_HAS_LINE", next_step: "one_line_per_owner" });
-    expect(out.message).toContain("同一 owner");
+    expect(out.message).toContain("One credit line per owner");
     expect(out.checks).toEqual([
       { id: "C-1", status: "pass" },
       { id: "C-4", status: "fail" },
@@ -214,12 +214,12 @@ describe("credit_eligibility", () => {
     });
     const res = await call(client);
     expect(payload(res).reason).toBe("ALREADY_LINED");
-    expect(lastBlock(res)).toContain(`loan_id ${LOAN}（借 5 U，应还 5.023333333333333333 U）将于`);
+    expect(lastBlock(res)).toContain(`loan_id ${LOAN} (borrowed 5 U, due 5.023333333333333333 U) is due at`);
   });
 
   it("says it could not confirm active borrowings when the loans lookup fails", async () => {
     const { client } = await connect({ [ROUTE.eligibility]: () => eligibilityReady() });
-    expect(lastBlock(await call(client))).toContain("暂时无法确认该 agent 是否有在借");
+    expect(lastBlock(await call(client))).toContain("Could not confirm right now whether this agent has outstanding borrowings");
   });
 
   it("refuses to present a consent that asks for a premium", async () => {
@@ -247,7 +247,7 @@ describe("credit_eligibility", () => {
     });
     const out = payload(await call(client));
     expect(out.consent).toBeNull();
-    expect(out.instructions.join("\n")).toContain("没有返回待签的同意书");
+    expect(out.instructions.join("\n")).toContain("did not return a consent to sign");
   });
 
   it("a code-1 NEED_BOND (no transactions kept) does not point at bond_transactions (L5)", async () => {

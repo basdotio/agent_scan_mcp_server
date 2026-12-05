@@ -16,7 +16,7 @@ export function parseUAmount(input: string): bigint {
   const s = input.trim();
   if (!U_AMOUNT_PATTERN.test(s)) {
     throw new CreditInputError(
-      "金额格式不正确：请用 U 为单位的普通小数（例如 5 或 12.5），最多 18 位小数。",
+      "The amount is not valid: give it in U as a plain decimal (for example 5 or 12.5), with at most 18 decimal places.",
     );
   }
   const [whole, frac = ""] = s.split(".");
