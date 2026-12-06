@@ -2,8 +2,9 @@
  * Integration smoke test against a REAL erc8004 backend.
  *
  * Gated on AGENT_SCAN_API_BASE — skipped by default so unit runs stay offline.
- * Run with:
+ * Run with either form of base (backend root or public gateway):
  *   AGENT_SCAN_API_BASE=http://<host>:<port> npm test
+ *   AGENT_SCAN_API_BASE=https://www.agent.bas.io/agent/api npm test
  *
  * Connects an MCP client to our server over an in-memory transport, so the
  * full path (tool registration → zod → handler → BackendClient → mapper) runs.
@@ -34,17 +35,24 @@ d("tools (live backend)", () => {
     await Promise.all([client.connect(c), server.connect(s)]);
   });
 
-  it("lists all 7 tools", async () => {
+  it("lists all 14 tools (7 query + 7 BAS Credit)", async () => {
     const { tools } = await client.listTools();
     const names = tools.map((t) => t.name).sort();
     expect(names).toEqual(
       [
+        "credit_eligibility",
+        "credit_record",
         "get_agent",
         "get_agent_commerce",
         "get_agent_feedback",
         "get_job",
         "get_leaderboard",
         "list_jobs",
+        "request_borrow",
+        "request_delegate",
+        "request_leave",
+        "request_line",
+        "request_repay",
         "search_agents",
       ].sort(),
     );
