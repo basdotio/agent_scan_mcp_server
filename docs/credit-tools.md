@@ -80,6 +80,7 @@
 - 按 `agent_id` 查询时，回包的 `agent_id` 必须等于请求，否则不返回。
 - 按 `address` / `name` 查询最多 20 个 agent；只为前 `AGENT_SCAN_CREDIT_RECORD_LOAN_LOOKUPS`（默认 5）个有在借的 agent 拉 `loans`，其余只给 `check` 的汇总，并在 `loans_detail_note` 与提醒里说明（一次调用最多 1 + N 个后端请求，原来最多 21 个）。
 - `line.basis` 走白名单（`bond`、`agent_id`、`agent_id_work`、`returning`），其他值连同 `basis_label` 一起丢弃；`name` 与回显的 `query` 去掉控制字符、格式字符（双向覆盖、零宽字符）、换行，合并空白，最长 100 个字符，清洗后为空则为 `null`。
+- `bond`（2026-12-08 起，后端 `check` 的同名字段）：该 agent 最近一笔押金，从没缴过为 `null`。`status` 走白名单（`active` / `released` / `slashed`），另给 `status_label`（`held` / `returned` / `forfeited`）；`amount_usd` 必须等于 `amount` 换算的值，否则整次调用报错；`depositor`、`deposit_tx`、`close_tx` 格式不对时丢弃该字段；未知状态或结构不对时整个 `bond` 丢弃，不猜。`releasable_after` 只在 `active` 时有值。额度已关闭而押金仍在押时，`status_notes` 说明何时自动退回；押金被没收时也说明。
 
 ## 对外用词与可见字段（§10）
 
