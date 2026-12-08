@@ -269,3 +269,53 @@ describe("credit_record: raise budget (blocked_by_budget, budget_resets_at)", ()
     expect(budgetNotes).toEqual([]);
   });
 });
+
+describe("credit_record: a raise waiting for the scheduled run", () => {
+  const AWAITING = {
+    next_line_usd: "25",
+    qualified_needed: 0,
+    days_needed: 0,
+    seconds_needed: 0,
+    blocked_by_late: false,
+    blocked_by_budget: false,
+    budget_resets_at: null,
+  };
+  const AWAIT_NOTE = "Every raise condition is met: the backend's scheduled run, about every 30 minutes, sends the raise.";
+  const awaitNotes = async (overrides: Record<string, unknown>) => {
+    const { client } = await connect({
+      [ROUTE.check]: () => checkRecord(overrides),
+      [ROUTE.loans]: () => loansPage([]),
+    });
+    const res = await client.callTool({ name: "credit_record", arguments: { agent_id: AGENT } });
+    const notes: string[] = payload(res).records[0].status_notes ?? [];
+    return { notes: notes.filter((n) => n === AWAIT_NOTE), text: allText(res) };
+  };
+  const line = recordData().line as Record<string, unknown>;
+
+  it("every condition met and the budget covers it: the next scheduled run sends the raise", async () => {
+    const { notes, text } = await awaitNotes({ raise_progress: AWAITING });
+    expect(notes).toEqual([AWAIT_NOTE]);
+    for (const word of FORBIDDEN_WORDS) expect(text).not.toMatch(word);
+  });
+
+  it("an older backend without seconds_needed: days_needed 0 counts as met", async () => {
+    const { seconds_needed: _drop, ...noSeconds } = AWAITING;
+    expect((await awaitNotes({ raise_progress: noSeconds })).notes).toEqual([AWAIT_NOTE]);
+  });
+
+  it.each([
+    ["a qualifying repayment still missing", { raise_progress: { ...AWAITING, qualified_needed: 1 } }],
+    ["time on record still missing", { raise_progress: { ...AWAITING, seconds_needed: 600 } }],
+    ["the budget is used up", { raise_progress: { ...AWAITING, blocked_by_budget: true } }],
+    ["the budget is unknown", { raise_progress: { ...AWAITING, blocked_by_budget: null } }],
+    ["an older backend without the budget", { raise_progress: { ...AWAITING, blocked_by_budget: undefined } }],
+    ["a late repayment", { raise_progress: { ...AWAITING, blocked_by_late: true } }],
+    ["a frozen line", { raise_progress: AWAITING, line: { ...line, frozen: true } }],
+    ["no line", { raise_progress: AWAITING, line: null }],
+    ["the agent has a draw not repaid on time", { raise_progress: AWAITING, defaulted: true }],
+    ["the owner has a draw not repaid on time", { raise_progress: AWAITING, owner_defaulted: true }],
+    ["no raise_progress", { raise_progress: null }],
+  ])("no waiting note when %s", async (_name, overrides) => {
+    expect((await awaitNotes(overrides)).notes).toEqual([]);
+  });
+});

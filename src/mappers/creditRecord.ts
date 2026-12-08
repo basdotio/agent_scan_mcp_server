@@ -214,6 +214,7 @@ function statusNotes(raw: Raw): string[] {
     line.frozen === true ? "This credit line is frozen: no new draws; what is already drawn is repaid as usual." : "",
     progress.blocked_by_late === true ? "A draw was repaid after its due time, so the line can no longer be raised." : "",
     raiseBudgetNote(progress),
+    raiseAwaitingNote(raw, progress),
     bondNote(raw),
   ].filter((s) => s !== "");
 }
@@ -232,6 +233,22 @@ function raiseBudgetNote(progress: Raw): string {
     `No raise this period: the network's shared raise budget is used up${until}. ` +
     "This is a network-wide limit, not something about this agent; repayments still count toward the raise."
   );
+}
+
+/**
+ * Every raise condition the backend reports is met and the period's budget covers it:
+ * the raise goes out at the keeper's next run (about every 30 minutes), not at once, so
+ * an owner checking right after the last repayment is told it is waiting, not stuck.
+ * Nothing when the budget is unknown or the line can't be raised now.
+ */
+function raiseAwaitingNote(raw: Raw, progress: Raw): string {
+  if (!isRaw(raw.raise_progress) || !isRaw(raw.line)) return "";
+  if (raw.line.frozen === true || raw.defaulted === true || raw.owner_defaulted === true) return "";
+  if (progress.blocked_by_late === true || raiseBudget(progress).blocked !== false) return "";
+  const seconds = optCount(progress.seconds_needed);
+  const timeMet = seconds !== undefined ? seconds === 0 : optCount(progress.days_needed) === 0;
+  if (optCount(progress.qualified_needed) !== 0 || !timeMet) return "";
+  return "Every raise condition is met: the backend's scheduled run, about every 30 minutes, sends the raise.";
 }
 
 /** The deposit, when an owner would ask about it: still held after the line closed, or kept. */
