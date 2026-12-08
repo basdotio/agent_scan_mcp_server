@@ -5,7 +5,7 @@
  *   ?agent_id=        → one record
  *   ?address= / name= → { query, wallet|null, agents: [record, …] } (at most 20)
  *   record: { agent_id, agent_uid, name|null, exists, has_record,
- *             line|null, repayment, raise_progress?, defaulted, default?, owner_defaulted,
+ *             line|null, repayment, raise_progress?, bond|null, defaulted, default?, owner_defaulted,
  *             score_onchain, enrolled_at, evidence }   (detail only when has_record)
  *
  * Explicit whitelist, so nothing the spec keeps off public surfaces leaks
@@ -17,7 +17,7 @@
 import { formatU, optDecimal, toUnitString } from "../credit/amount.js";
 import { optBasis, optUintId } from "../credit/assessment.js";
 import { requireSame, requireUsdOf } from "../credit/crossCheck.js";
-import { optTimestamp } from "../credit/format.js";
+import { formatUtc, optTimestamp } from "../credit/format.js";
 import type { OpenLoan } from "../credit/reminders.js";
 import { cleanName } from "../credit/text.js";
 import { basisLabel } from "../credit/wording.js";
@@ -143,6 +143,36 @@ function toDefaultFact(raw: unknown) {
   });
 }
 
+const BOND_STATUS_LABEL: Record<string, string> = { active: "held", released: "returned", slashed: "forfeited" };
+
+/**
+ * check's `bond`: the agent's latest deposit. `null` = it never posted one; undefined
+ * (dropped) when missing, malformed or of a status this server does not know.
+ */
+function toBond(raw: unknown) {
+  if (raw === null) return null;
+  if (!isRaw(raw)) return undefined;
+  const status = optStr(raw.status);
+  // Own keys only: `in` would also accept "constructor", "__proto__" and the like.
+  if (status === undefined || !Object.hasOwn(BOND_STATUS_LABEL, status)) return undefined;
+  const amount = toUnitString(raw.amount);
+  return compact({
+    status,
+    status_label: BOND_STATUS_LABEL[status],
+    /** It goes back here, not necessarily to the current owner. */
+    depositor: optAddress(raw.depositor),
+    amount,
+    amount_u: formatU(amount),
+    amount_usd: checkedUsd("bond.amount_usd", amount, raw.amount_usd),
+    bonded_at: optTimestamp(raw.bonded_at),
+    deposit_tx: optHex(raw.deposit_tx),
+    /** Held only: the earliest time it can come back. */
+    releasable_after: optTimestamp(raw.releasable_after),
+    closed_at: optTimestamp(raw.closed_at),
+    close_tx: optHex(raw.close_tx),
+  });
+}
+
 function toEvidence(raw: unknown) {
   if (!isRaw(raw)) return undefined;
   return compact({
@@ -165,7 +195,21 @@ function statusNotes(raw: Raw): string[] {
     raw.line === null ? "This agent has no credit line in effect right now." : "",
     line.frozen === true ? "This credit line is frozen: no new draws; what is already drawn is repaid as usual." : "",
     progress.blocked_by_late === true ? "A draw was repaid after its due time, so the line can no longer be raised." : "",
+    bondNote(raw),
   ].filter((s) => s !== "");
+}
+
+/** The deposit, when an owner would ask about it: still held after the line closed, or kept. */
+function bondNote(raw: Raw): string {
+  const bond = isRaw(raw.bond) ? raw.bond : undefined;
+  if (bond === undefined) return "";
+  if (bond.status === "slashed") return "The deposit was kept by the pool after a draw was not repaid on time.";
+  if (bond.status !== "active" || raw.line !== null) return "";
+  const amount = formatU(toUnitString(bond.amount));
+  const at = optTimestamp(bond.releasable_after);
+  const when = at === undefined ? "" : ` after ${formatUtc(at)}`;
+  const what = amount === undefined ? "deposit" : `${amount} U deposit`;
+  return `The ${what} is still held: it comes back on its own${when}, at the next scheduled run once no draw is open.`;
 }
 
 function identity(raw: Raw) {
@@ -200,6 +244,7 @@ export function toCreditRecord(raw: Raw, activeLoans?: readonly OpenLoan[]): Rec
     repayment: toRepayment(raw.repayment),
     active_loans_detail: activeLoans ? activeLoans.map(openLoanView) : undefined,
     raise_progress: toRaiseProgress(raw.raise_progress),
+    bond: toBond(raw.bond),
     defaulted: optBool(raw.defaulted),
     default: toDefaultFact(raw.default),
     owner_defaulted: optBool(raw.owner_defaulted),

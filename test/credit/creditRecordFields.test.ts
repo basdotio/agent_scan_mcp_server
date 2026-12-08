@@ -88,3 +88,81 @@ describe("credit_record: exists, line.owner, wallet", () => {
     expect(out.wallet).toBeUndefined();
   });
 });
+
+const TX = `0x${"ab".repeat(32)}`;
+const BOND = {
+  status: "active",
+  depositor: ADDR.owner,
+  amount: "5000000000000000000",
+  amount_usd: "5",
+  bonded_at: 1764500000,
+  deposit_tx: TX,
+  releasable_after: 1764503600,
+  closed_at: null,
+  close_tx: null,
+};
+
+describe("credit_record: bond", () => {
+  const recordWith = async (bond: unknown, line: unknown = undefined) => {
+    const data = recordData();
+    const { client } = await connect({
+      [ROUTE.check]: () => ok({ ...data, bond, ...(line === undefined ? {} : { line }) }),
+      [ROUTE.loans]: () => loansPage([]),
+    });
+    const res = await client.callTool({ name: "credit_record", arguments: { agent_id: AGENT } });
+    return { rec: payload(res).records[0], text: allText(res) };
+  };
+
+  it("a held deposit: status, amount in U, earliest return time, deposit transaction", async () => {
+    const { rec } = await recordWith(BOND);
+    expect(rec.bond).toMatchObject({
+      status: "active",
+      status_label: "held",
+      depositor: ADDR.owner,
+      amount: "5000000000000000000",
+      amount_u: "5",
+      amount_usd: "5",
+      bonded_at: 1764500000,
+      deposit_tx: TX,
+      releasable_after: 1764503600,
+    });
+    expect(rec.bond).not.toHaveProperty("close_tx");
+  });
+
+  it("a held deposit on a closed line says when it comes back", async () => {
+    const { text } = await recordWith(BOND, null);
+    expect(text).toMatch(/5 U deposit is still held/);
+    expect(text).toMatch(/2025-11-30 11:53 UTC/);
+  });
+
+  it("a returned deposit: when and the return transaction", async () => {
+    const { rec } = await recordWith({ ...BOND, status: "released", releasable_after: null, closed_at: 1764600000, close_tx: TX });
+    expect(rec.bond).toMatchObject({ status: "released", status_label: "returned", closed_at: 1764600000, close_tx: TX });
+    expect(rec.bond).not.toHaveProperty("releasable_after");
+  });
+
+  it("a forfeited deposit is labelled so", async () => {
+    const { rec, text } = await recordWith({ ...BOND, status: "slashed", releasable_after: null, closed_at: 1764600000, close_tx: TX });
+    expect(rec.bond.status_label).toBe("forfeited");
+    expect(text).toMatch(/deposit was kept by the pool/);
+  });
+
+  it("never bonded: null; malformed or unknown status: dropped, never guessed", async () => {
+    expect((await recordWith(null)).rec.bond).toBeNull();
+    expect((await recordWith({ ...BOND, status: "frozen" })).rec).not.toHaveProperty("bond");
+    for (const status of ["constructor", "toString", "__proto__", "hasOwnProperty"]) {
+      expect((await recordWith({ ...BOND, status })).rec, status).not.toHaveProperty("bond");
+    }
+    expect((await recordWith("5")).rec).not.toHaveProperty("bond");
+  });
+
+  it("refuses a bond whose amount_usd disagrees with its amount", async () => {
+    const data = recordData();
+    const { client } = await connect({
+      [ROUTE.check]: () => ok({ ...data, bond: { ...BOND, amount_usd: "50" } }),
+      [ROUTE.loans]: () => loansPage([]),
+    });
+    const res = await client.callTool({ name: "credit_record", arguments: { agent_id: AGENT } });
+    expect(res.isError).toBe(true);
+  });
+});
