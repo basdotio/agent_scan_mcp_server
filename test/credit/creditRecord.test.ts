@@ -60,7 +60,15 @@ describe("credit_record", () => {
   });
 
   it("keeps raise_progress.seconds_needed, so a wait under a day is not only '1 day'", async () => {
-    const progress = { next_line_usd: "25", qualified_needed: 1, days_needed: 1, seconds_needed: 3600, blocked_by_late: false };
+    const progress = {
+      next_line_usd: "25",
+      qualified_needed: 1,
+      days_needed: 1,
+      seconds_needed: 3600,
+      blocked_by_late: false,
+      blocked_by_budget: false,
+      budget_resets_at: null,
+    };
     const record = async (raise: Record<string, unknown>) => {
       const { client } = await connect({
         [ROUTE.check]: () => checkRecord({ raise_progress: raise }),

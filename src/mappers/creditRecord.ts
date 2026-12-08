@@ -117,17 +117,35 @@ function toRepayment(raw: unknown) {
   });
 }
 
+/**
+ * The treasury's per-period raise budget: `blocked` true = too little left this period for
+ * this raise (the scheduled run waits for it too), false = enough, null = unknown (the
+ * backend could not read the chain, an older backend without the field, or a malformed
+ * value). `resetsAt` (unix seconds) only comes with true: when the budget is full again.
+ */
+function raiseBudget(progress: Raw): { blocked: boolean | null; resetsAt: number | null } {
+  const blocked = optBool(progress.blocked_by_budget) ?? null;
+  const resetsAt = blocked === true ? (optTimestamp(progress.budget_resets_at) ?? null) : null;
+  return { blocked, resetsAt };
+}
+
 function toRaiseProgress(raw: unknown) {
   if (!isRaw(raw)) return undefined;
-  return compact({
-    next_line_usd: optDecimal(raw.next_line_usd),
-    qualified_needed: optCount(raw.qualified_needed),
-    days_needed: optCount(raw.days_needed),
-    // Seconds still on record, rounded up by the backend: a wait under a day (a 1-hour
-    // testnet seasoning) would otherwise only read as days_needed: 1. Absent when not sent.
-    seconds_needed: optCount(raw.seconds_needed),
-    blocked_by_late: optBool(raw.blocked_by_late),
-  });
+  const budget = raiseBudget(raw);
+  return {
+    ...compact({
+      next_line_usd: optDecimal(raw.next_line_usd),
+      qualified_needed: optCount(raw.qualified_needed),
+      days_needed: optCount(raw.days_needed),
+      // Seconds still on record, rounded up by the backend: a wait under a day (a 1-hour
+      // testnet seasoning) would otherwise only read as days_needed: 1. Absent when not sent.
+      seconds_needed: optCount(raw.seconds_needed),
+      blocked_by_late: optBool(raw.blocked_by_late),
+    }),
+    // Always present: null says "unknown", so a reader never takes a missing field for "not blocked".
+    blocked_by_budget: budget.blocked,
+    budget_resets_at: budget.resetsAt,
+  };
 }
 
 /** The single "not repaid on time" fact: `default{at, amount, amount_usd, tx}`, shown permanently. */
@@ -195,8 +213,42 @@ function statusNotes(raw: Raw): string[] {
     raw.line === null ? "This agent has no credit line in effect right now." : "",
     line.frozen === true ? "This credit line is frozen: no new draws; what is already drawn is repaid as usual." : "",
     progress.blocked_by_late === true ? "A draw was repaid after its due time, so the line can no longer be raised." : "",
+    raiseBudgetNote(progress),
+    raiseAwaitingNote(raw, progress),
     bondNote(raw),
   ].filter((s) => s !== "");
+}
+
+/**
+ * The network's raise budget is used up for this period, so no raise until it resets,
+ * whatever the other raise_progress fields say. Skipped when a late repayment already
+ * ends raises for good (that note says it all).
+ */
+function raiseBudgetNote(progress: Raw): string {
+  if (progress.blocked_by_late === true) return "";
+  const { blocked, resetsAt } = raiseBudget(progress);
+  if (blocked !== true) return "";
+  const until = resetsAt === null ? "" : ` until ${formatUtc(resetsAt)}`;
+  return (
+    `No raise this period: the network's shared raise budget is used up${until}. ` +
+    "This is a network-wide limit, not something about this agent; repayments still count toward the raise."
+  );
+}
+
+/**
+ * Every raise condition the backend reports is met and the period's budget covers it:
+ * the raise goes out at the keeper's next run (about every 30 minutes), not at once, so
+ * an owner checking right after the last repayment is told it is waiting, not stuck.
+ * Nothing when the budget is unknown or the line can't be raised now.
+ */
+function raiseAwaitingNote(raw: Raw, progress: Raw): string {
+  if (!isRaw(raw.raise_progress) || !isRaw(raw.line)) return "";
+  if (raw.line.frozen === true || raw.defaulted === true || raw.owner_defaulted === true) return "";
+  if (progress.blocked_by_late === true || raiseBudget(progress).blocked !== false) return "";
+  const seconds = optCount(progress.seconds_needed);
+  const timeMet = seconds !== undefined ? seconds === 0 : optCount(progress.days_needed) === 0;
+  if (optCount(progress.qualified_needed) !== 0 || !timeMet) return "";
+  return "Every raise condition is met: the backend's scheduled run, about every 30 minutes, sends the raise.";
 }
 
 /** The deposit, when an owner would ask about it: still held after the line closed, or kept. */
