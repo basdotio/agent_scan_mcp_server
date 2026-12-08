@@ -112,7 +112,11 @@ function toRepayment(raw: unknown) {
     fees_paid_usd: optDecimal(raw.fees_paid_usd),
     active_loans: optCount(raw.active_loans),
     principal_out_usd: optDecimal(raw.principal_out_usd),
+    // Principal plus fee of the outstanding draws, and the earliest time one of them can
+    // be marked not repaid on time (2026-12-08; absent from older backends).
+    amount_due_usd: optDecimal(raw.amount_due_usd),
     next_due_at: optTimestamp(raw.next_due_at),
+    next_defaultable_at: optTimestamp(raw.next_defaultable_at),
     past_due: optBool(raw.past_due),
   });
 }
