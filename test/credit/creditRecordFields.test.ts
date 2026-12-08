@@ -319,3 +319,34 @@ describe("credit_record: a raise waiting for the scheduled run", () => {
     expect((await awaitNotes(overrides)).notes).toEqual([]);
   });
 });
+
+describe("credit_record: amount due and the next repay-by time", () => {
+  const repaymentWith = async (extra: Record<string, unknown>) => {
+    const base = recordData().repayment as Record<string, unknown>;
+    const { client } = await connect({
+      [ROUTE.check]: () => checkRecord({ repayment: { ...base, ...extra } }),
+      [ROUTE.loans]: () => loansPage([]),
+    });
+    const res = await client.callTool({ name: "credit_record", arguments: { agent_id: AGENT } });
+    return payload(res).records[0].repayment as Record<string, unknown>;
+  };
+
+  it("passes both through", async () => {
+    const at = 1796979839;
+    const rep = await repaymentWith({ amount_due_usd: "5.003333333333333333", next_defaultable_at: at });
+    expect(rep.amount_due_usd).toBe("5.003333333333333333");
+    expect(rep.next_defaultable_at).toBe(at);
+  });
+
+  it("accepts nothing due", async () => {
+    const rep = await repaymentWith({ amount_due_usd: "0", next_defaultable_at: null });
+    expect(rep.amount_due_usd).toBe("0");
+    expect(rep).not.toHaveProperty("next_defaultable_at");
+  });
+
+  it("leaves both out for an older backend", async () => {
+    const rep = await repaymentWith({});
+    expect(rep).not.toHaveProperty("amount_due_usd");
+    expect(rep).not.toHaveProperty("next_defaultable_at");
+  });
+});
