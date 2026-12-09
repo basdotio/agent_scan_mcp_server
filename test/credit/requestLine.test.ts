@@ -230,6 +230,21 @@ describe("request_line", () => {
     expect(out).not.toHaveProperty("transaction");
   });
 
+  it("LINE_OPENED_THIS_EPOCH passes retry_at through and says when to apply again", async () => {
+    const signed = consentMessage();
+    const next = 1767225600; // 2026-01-01 00:00 UTC
+    const { client } = await connect({
+      [ROUTE.line]: () => lineRejected("LINE_OPENED_THIS_EPOCH", "retry_at", { retry_at: next }),
+      [ROUTE.loans]: () => noLoans(),
+    });
+    const out = payload(await requestLine(client, signed));
+    expect(out.reason).toBe("LINE_OPENED_THIS_EPOCH");
+    expect(out.retry_at).toBe(next);
+    expect(out).not.toHaveProperty("transaction");
+    expect(out.message).toContain("next period");
+    expect(out.message).toContain("2026-01-01 00:00 UTC");
+  });
+
   it("refuses anything that looks like a private key and never calls the backend", async () => {
     const { client, calls } = await connect({ [ROUTE.line]: () => ok({}) });
     const key = "0x" + "1f".repeat(32);
