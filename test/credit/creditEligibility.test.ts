@@ -207,6 +207,20 @@ describe("credit_eligibility", () => {
     expect(out.message).toContain("2026-01-01 00:00 UTC");
   });
 
+  it("LINE_OPENED_THIS_EPOCH says the agent can apply again next period, and when (retry_at)", async () => {
+    const next = 1767225600; // 2026-01-01 00:00 UTC
+    const { client } = await connect({
+      [ROUTE.eligibility]: () => eligibilityRejected("LINE_OPENED_THIS_EPOCH", "retry_at", { retry_at: next }),
+      [ROUTE.loans]: () => noLoans(),
+    });
+    const out = payload(await call(client));
+    expect(out.reason).toBe("LINE_OPENED_THIS_EPOCH");
+    expect(out.retry_at).toBe(next);
+    expect(out.next_step).toBe("retry_at");
+    expect(out.message).toContain("already opened a credit line for this agent in the current period");
+    expect(out.message).toContain("2026-01-01 00:00 UTC");
+  });
+
   it("appends a reminder (from the loans list) when the agent already has an active borrowing", async () => {
     const { client } = await connect({
       [ROUTE.eligibility]: () => eligibilityRejected("ALREADY_LINED", "use_existing_line"),
