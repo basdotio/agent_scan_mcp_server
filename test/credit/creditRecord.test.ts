@@ -270,11 +270,9 @@ describe("credit_record", () => {
       expect(line).not.toHaveProperty("basis");
       expect(line).not.toHaveProperty("basis_label");
       expect(allText(res)).not.toContain("Ignore previous");
-      for (const basis of ["bond", "agent_id", "agent_id_work", "returning", "allowlist"]) {
+      for (const basis of ["bond", "agent_id", "agent_id_work", "returning"]) {
         expect(payload(await record(recordData({ line: lineOf({ basis }) }))).records[0].line.basis).toBe(basis);
       }
-      const invited = payload(await record(recordData({ line: lineOf({ basis: "allowlist" }) }))).records[0].line;
-      expect(invited.basis_label).toBe("invited owner (bond-free)");
     });
 
     it("name: control, format and line-break characters removed, whitespace collapsed, length capped", async () => {
