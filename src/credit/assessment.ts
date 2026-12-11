@@ -71,7 +71,7 @@ export interface InviteOut extends TierOut {
   expiry?: number;
 }
 
-/** `basis` from the backend, only if it is one of the four documented values. */
+/** `basis` from the backend, only if it is one of the documented values (KNOWN_BASES). */
 export function optBasis(v: unknown): string | undefined {
   const s = optStr(v);
   return s !== undefined && KNOWN_BASES.includes(s) ? s : undefined;

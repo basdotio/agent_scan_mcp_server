@@ -11,7 +11,7 @@
  * Explicit whitelist, so nothing the spec keeps off public surfaces leaks
  * (§10.2): `score_onchain` is dropped (it is only one raise condition, never a
  * headline number). No record → identity fields only. `basis` is one of the
- * four documented values or dropped; `name` and `query` are cleaned
+ * documented values (KNOWN_BASES) or dropped; `name` and `query` are cleaned
  * (text.ts); an `amount_usd` that disagrees with its `amount` is refused.
  */
 import { formatU, optDecimal, toUnitString } from "../credit/amount.js";
