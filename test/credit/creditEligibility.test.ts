@@ -195,6 +195,15 @@ describe("credit_eligibility", () => {
     expect(out).not.toHaveProperty("consent");
   });
 
+  it("an invited owner's tier keeps basis allowlist with its label", async () => {
+    const { client } = await connect({
+      [ROUTE.eligibility]: () => eligibilityReady({ tier: { basis: "allowlist", amount_usd: "5", bonded: false } }),
+      [ROUTE.loans]: () => noLoans(),
+    });
+    const out = payload(await call(client));
+    expect(out.tier).toMatchObject({ basis: "allowlist", basis_label: "invited owner (bond-free)", bonded: false });
+  });
+
   it("TRUST_FULL mentions when the next period starts (retry_at)", async () => {
     const next = 1767225600; // 2026-01-01 00:00 UTC
     const { client } = await connect({
