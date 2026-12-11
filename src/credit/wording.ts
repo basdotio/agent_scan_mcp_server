@@ -53,8 +53,6 @@ const BASIS_LABELS: Record<string, string> = {
   agent_id: "Agent ID (bond-free)",
   agent_id_work: "Agent ID plus completed jobs (bond-free)",
   returning: "returning owner, reopened (bond-free)",
-  // backend 728e7ca: an owner on the no-bond allowlist (check AL-1) while it is on
-  allowlist: "invited owner (bond-free)",
 };
 
 export function basisLabel(basis: string | undefined): string | undefined {
