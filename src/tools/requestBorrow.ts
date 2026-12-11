@@ -22,8 +22,8 @@ const inputShape = {
     "Term in whole days. The quote returns the recommended minimum term and the time after which repaying counts toward a higher line.",
   ),
   to: Recipient.describe(
-    "Address that receives the borrowed U; any non-zero address (mixed case must be a valid EIP-55 checksum). " +
-      "The owner should confirm it.",
+    "Address that receives the borrowed U; any non-zero address except the pool contract itself (the pool " +
+      "rejects a borrow to itself). Mixed case must be a valid EIP-55 checksum. The owner should confirm it.",
   ),
 };
 
@@ -50,6 +50,12 @@ export function registerRequestBorrow(server: McpServer, client: BackendClient):
     },
     async ({ agent_id, amount, term_days, to }) => {
       const dep = requireDeployment(client.credit.deployment);
+      if (to.toLowerCase() === dep.pool.toLowerCase()) {
+        throw new CreditInputError(
+          "The pool contract cannot receive the borrowed U: the pool rejects a borrow to itself (InvalidParams), " +
+            "so no transaction was prepared. Use the agent's or the owner's own wallet.",
+        );
+      }
       const caps = capsOf(client.credit);
       const units = parseUAmount(amount);
       if (units <= 0n) throw new CreditInputError("The amount to draw must be more than 0.");

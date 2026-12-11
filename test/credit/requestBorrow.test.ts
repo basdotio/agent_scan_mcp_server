@@ -31,6 +31,16 @@ type Client = Awaited<ReturnType<typeof connect>>["client"];
 const borrow = (client: Client, a = args()) => client.callTool({ name: "request_borrow", arguments: a });
 
 describe("request_borrow", () => {
+  it("refuses the pool itself as the recipient, without asking the backend (the pool reverts InvalidParams)", async () => {
+    for (const to of [ADDR.pool, ADDR.pool.toLowerCase()]) {
+      const { client, calls } = await connect({ [ROUTE.borrow]: () => borrowQuote(), [ROUTE.loans]: () => noLoans() });
+      const res = await borrow(client, args({ to }));
+      expect(isError(res)).toBe(true);
+      expect(allText(res)).toContain("pool contract cannot receive");
+      expect(calls.filter((c) => c.path === PATH.borrow)).toHaveLength(0);
+    }
+  });
+
   it("returns the quote and the unsigned borrow transaction, amount sent in smallest units", async () => {
     const { client, calls } = await connect({ [ROUTE.borrow]: () => borrowQuote(), [ROUTE.loans]: () => noLoans() });
 

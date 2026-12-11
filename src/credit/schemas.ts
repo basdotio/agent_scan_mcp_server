@@ -13,7 +13,8 @@ export const ChecksummedAddress = EvmAddress.refine(
   "bad EIP-55 checksum: copy the address exactly, or write it all in lower case",
 );
 
-/** Where borrowed U is sent: any address but the zero address (the tokens would be burned). */
+/** Where borrowed U is sent: any address but the zero address (the tokens would be burned). The pool
+ *  itself is refused by request_borrow against the configured deployment (the pool reverts InvalidParams). */
 export const Recipient = ChecksummedAddress.refine((a) => !isZeroAddress(a), "the zero address cannot receive U");
 
 /** uint256 as a decimal string (numbers within the safe range are accepted). */
