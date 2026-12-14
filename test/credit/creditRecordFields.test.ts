@@ -194,7 +194,7 @@ describe("credit_record: raise budget (blocked_by_budget, budget_resets_at)", ()
 
   it("blocked with a reset time: passed through, and a note says it is network-wide and when it resets", async () => {
     const { progress, budgetNotes, text } = await recordWith(BUDGET_BLOCKED);
-    expect(progress).toEqual(BUDGET_BLOCKED);
+    expect(progress).toEqual({ ...BUDGET_BLOCKED, record_threshold_met: null });
     expect(budgetNotes).toEqual([
       "No raise this period: the network's shared raise budget is used up until 2026-12-10 13:26 UTC. " +
         "This is a network-wide limit, not something about this agent; repayments still count toward the raise.",
@@ -233,7 +233,7 @@ describe("credit_record: raise budget (blocked_by_budget, budget_resets_at)", ()
   it("an older backend without the fields: both null, the rest unchanged, no note", async () => {
     const { blocked_by_budget: _b, budget_resets_at: _r, ...old } = BUDGET_BLOCKED;
     const { progress, budgetNotes } = await recordWith(old);
-    expect(progress).toEqual({ ...old, blocked_by_budget: null, budget_resets_at: null });
+    expect(progress).toEqual({ ...old, blocked_by_budget: null, budget_resets_at: null, record_threshold_met: null });
     expect(budgetNotes).toEqual([]);
   });
 
