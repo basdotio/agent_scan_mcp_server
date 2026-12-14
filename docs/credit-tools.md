@@ -89,7 +89,7 @@
 ## 对外用词与可见字段（§10）
 
 - 面向 owner 的文案（`message`、`instructions`、`status_notes`、提醒、错误说明）**一律英文**（2026-12-05 起，spec §10.3），与工具描述一致，由 agent 按用户的语言转述。用词：额度 "credit line"、还款记录 "repayment record"、未按期归还 "not repaid on time"；不出现 "loan"、"lending"、"yield"、"credit score"、"default"（`loan_id`、`defaultable_at` 等技术字段名除外）。`test/credit/safety.test.ts` 检查 `src/` 注释以外没有中文字符，各工具测试用 `FORBIDDEN_WORDS`（按词边界的英文禁用词）检查返回文本。
-- `credit_record` 不输出 `score_onchain`；无记录时只返回 `agent_id`、`agent_uid`、`name`、`exists`、`has_record: false`（`exists: false` 时另附 `status_notes` 说明该编号未注册）。
+- `credit_record` 不输出 `score_onchain`；无记录时返回 `agent_id`、`agent_uid`、`name`、`exists`、`has_record: false`，已注册的 agent 另带 `owner_defaulted` 和 `verdict`（后端 2026-12-14 起在无记录时也给这两项；旧后端不给，就不输出），没有其他记录字段。`exists: false` 时另附 `status_notes` 说明该编号未注册；`owner_defaulted: true` 时另附与有记录时同一句说明（owner 地址有未按时归还，名下所有 agent 都不能借），此时 `verdict` 为 `owner_not_repaid_on_time`。
 - `credit_eligibility` / `request_line` 只输出每项检查的 `{id, status}`（`pass` / `fail` / `skipped`），丢弃其他任何原始数据。后端 `notes`（固定英文句子）原样附上，按数据对待。
 - `request_borrow` 不透出后端英文 `advice`，改用报价里的结构化字段生成英文建议。
 - 所有映射都是白名单：后端多给的字段不会透出。
