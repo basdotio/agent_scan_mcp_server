@@ -350,7 +350,7 @@ export interface CheckRecords {
   wallet?: ReturnType<typeof toWallet>;
   /** Set when the answer did not have the documented shape. */
   malformed?: true;
-  /** The backend's indexed data is as of this block (and its time); live chain reads are current. */
+  /** The backend's indexed data (line, bond, repayment, defaults) is as of this block and its time; only releasable_after, the budget fields, record_threshold_met and pool budgets are live chain reads. */
   asOfBlock?: number;
   asOfTime?: number;
 }
