@@ -4,13 +4,15 @@
  *
  *   ?agent_id=        → one record
  *   ?address= / name= → { query, wallet|null, agents: [record, …] } (at most 20)
- *   record: { agent_id, agent_uid, name|null, exists, has_record,
- *             line|null, repayment, raise_progress?, bond|null, defaulted, default?, owner_defaulted,
- *             score_onchain (older backends), enrolled_at, evidence, verdict }   (detail only when has_record)
+ *   record: { agent_id, agent_uid, name|null, exists, has_record, owner_defaulted, verdict,
+ *             line|null, repayment, raise_progress?, bond|null, defaulted, default?,
+ *             score_onchain (older backends), enrolled_at, evidence }   (detail only when has_record;
+ *             owner_defaulted and verdict also without a record, for a registered agent)
  *
  * Explicit whitelist, so nothing the spec keeps off public surfaces leaks
  * (§10.2): `score_onchain` is dropped (it is only one raise condition, never a
- * headline number). No record → identity fields only. `basis` is one of the
+ * headline number). No record → identity fields plus `owner_defaulted` and `verdict`
+ * (2026-12-14; an older backend sends only the identity fields). `basis` is one of the
  * four documented values or dropped; `name` and `query` are cleaned
  * (text.ts); an `amount_usd` that disagrees with its `amount` is refused.
  */
@@ -220,15 +222,16 @@ function toEvidence(raw: unknown) {
   });
 }
 
+const OWNER_NOT_REPAID_NOTE =
+  "This agent's owner address has a draw that was not repaid on time; none of its agents can borrow.";
+
 /** Owner-facing status lines (spec §10.3 wording). */
 function statusNotes(raw: Raw): string[] {
   const line = isRaw(raw.line) ? raw.line : {};
   const progress = isRaw(raw.raise_progress) ? raw.raise_progress : {};
   return [
     raw.defaulted === true ? "This agent has a draw that was not repaid on time; the mark is permanent and it can no longer borrow." : "",
-    raw.owner_defaulted === true
-      ? "This agent's owner address has a draw that was not repaid on time; none of its agents can borrow."
-      : "",
+    raw.owner_defaulted === true ? OWNER_NOT_REPAID_NOTE : "",
     raw.line === null ? "This agent has no credit line in effect right now." : "",
     line.frozen === true ? "This credit line is frozen: no new draws; what is already drawn is repaid as usual." : "",
     progress.blocked_by_late === true ? "A draw was repaid after its due time, so the line can no longer be raised." : "",
@@ -311,15 +314,25 @@ function identity(raw: Raw) {
 const notRegistered = (agentId: string): string =>
   `Agent ID ${agentId} is not registered on the BSC ERC-8004 registry the pool uses; check the ID.`;
 
+/** Notes for an entry without a record: not registered, or an owner mark from another agent. */
+function noRecordNotes(raw: Raw, agentId: string): string[] {
+  return [
+    raw.exists === false ? notRegistered(agentId) : "",
+    raw.owner_defaulted === true ? OWNER_NOT_REPAID_NOTE : "",
+  ].filter((s) => s !== "");
+}
+
 /** `activeLoans`: the agent's active borrowings from `GET /credit/loans`, when fetched. */
 export function toCreditRecord(raw: Raw, activeLoans?: readonly OpenLoan[]): Record<string, unknown> {
   if (raw.has_record !== true) {
     const id = identity(raw);
+    const notes = noRecordNotes(raw, id.agent_id ?? "");
     return compact({
       ...id,
       has_record: false,
+      owner_defaulted: optBool(raw.owner_defaulted),
       verdict: optVerdict(raw.verdict),
-      status_notes: raw.exists === false ? [notRegistered(id.agent_id ?? "")] : undefined,
+      status_notes: notes.length ? notes : undefined,
     });
   }
 

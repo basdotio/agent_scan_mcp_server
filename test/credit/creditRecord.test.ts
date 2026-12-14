@@ -181,12 +181,48 @@ describe("credit_record", () => {
     expect(tail).toContain("Could not get the loan_id");
   });
 
-  it("returns only identity fields when the agent has no record, and skips the loans lookup", async () => {
+  it("returns only identity fields when an older backend sends nothing else for an agent with no record, and skips the loans lookup", async () => {
     const { client, calls } = await connect({ [ROUTE.check]: () => checkNoRecord() });
     const res = await client.callTool({ name: "credit_record", arguments: { agent_id: 12345 } });
     expect(payload(res).records[0]).toEqual({ agent_id: AGENT, agent_uid: UID, name: "example.ai", exists: true, has_record: false });
     expect(calls).toHaveLength(1);
     expect(res.content).toHaveLength(1); // no reminder block
+  });
+
+  it("passes owner_defaulted and verdict through for an agent with no record", async () => {
+    const { client, calls } = await connect({
+      [ROUTE.check]: () => ok({ ...noRecordData(AGENT), owner_defaulted: false, verdict: "no_record" }),
+    });
+    const res = await client.callTool({ name: "credit_record", arguments: { agent_id: AGENT } });
+    expect(payload(res).records[0]).toEqual({
+      agent_id: AGENT,
+      agent_uid: UID,
+      name: "example.ai",
+      exists: true,
+      has_record: false,
+      owner_defaulted: false,
+      verdict: "no_record",
+    });
+    expect(calls).toHaveLength(1);
+  });
+
+  it("explains owner_not_repaid_on_time on an agent with no record", async () => {
+    const { client } = await connect({
+      [ROUTE.check]: () => ok({ ...noRecordData(AGENT), owner_defaulted: true, verdict: "owner_not_repaid_on_time" }),
+    });
+    const rec = payload(await client.callTool({ name: "credit_record", arguments: { agent_id: AGENT } })).records[0];
+    expect(rec.owner_defaulted).toBe(true);
+    expect(rec.verdict).toBe("owner_not_repaid_on_time");
+    expect(rec.status_notes).toEqual([
+      "This agent's owner address has a draw that was not repaid on time; none of its agents can borrow.",
+    ]);
+  });
+
+  it("drops a non-boolean owner_defaulted on an agent with no record", async () => {
+    const { client } = await connect({ [ROUTE.check]: () => ok({ ...noRecordData(AGENT), owner_defaulted: "yes" }) });
+    const rec = payload(await client.callTool({ name: "credit_record", arguments: { agent_id: AGENT } })).records[0];
+    expect(rec).not.toHaveProperty("owner_defaulted");
+    expect(rec).not.toHaveProperty("status_notes");
   });
 
   it("keeps a null agent_uid and a null name as null", async () => {
