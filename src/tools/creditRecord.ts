@@ -100,7 +100,7 @@ export function registerCreditRecord(server: McpServer, client: BackendClient): 
       const res = await client.getOutcome(Endpoints.creditCheck, selector);
       if (!res.ok) return creditResult(rejectionPayload(res.reason, res.data), []);
 
-      const { records, query, wallet, malformed } = recordsFrom(res.data, args.agent_id);
+      const { records, query, wallet, malformed, asOfBlock, asOfTime } = recordsFrom(res.data, args.agent_id);
       const cap = client.credit.recordLoanLookups;
       const loans = await loansFor(client, records, cap);
       const skipped = loans.filter((l) => l.capped).length;
@@ -110,6 +110,8 @@ export function registerCreditRecord(server: McpServer, client: BackendClient): 
         ...(query !== undefined ? { query } : {}),
         ...(wallet !== undefined ? { wallet } : {}),
         records: records.map((r, i) => toCreditRecord(r, loans[i].loans?.loans)),
+        ...(asOfBlock !== undefined ? { as_of_block: asOfBlock } : {}),
+        ...(asOfTime !== undefined ? { as_of_time: asOfTime } : {}),
         ...(malformed ? { note: MALFORMED_NOTE } : {}),
         ...(loansNote ? { loans_detail_note: loansNote } : {}),
       };

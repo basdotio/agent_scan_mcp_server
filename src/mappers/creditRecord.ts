@@ -6,7 +6,7 @@
  *   ?address= / name= → { query, wallet|null, agents: [record, …] } (at most 20)
  *   record: { agent_id, agent_uid, name|null, exists, has_record,
  *             line|null, repayment, raise_progress?, bond|null, defaulted, default?, owner_defaulted,
- *             score_onchain, enrolled_at, evidence }   (detail only when has_record)
+ *             score_onchain (older backends), enrolled_at, evidence, verdict }   (detail only when has_record)
  *
  * Explicit whitelist, so nothing the spec keeps off public surfaces leaks
  * (§10.2): `score_onchain` is dropped (it is only one raise condition, never a
@@ -133,6 +133,18 @@ function raiseBudget(progress: Raw): { blocked: boolean | null; resetsAt: number
   return { blocked, resetsAt };
 }
 
+/** `verdict`: the backend's one-word summary of facts already in the record (2026-12-14). */
+const VERDICTS = new Set([
+  "not_repaid_on_time",
+  "owner_not_repaid_on_time",
+  "past_due",
+  "no_record",
+  "no_repayments_yet",
+  "repaid_with_late",
+  "repaid_on_time",
+]);
+const optVerdict = (v: unknown): string | undefined => (typeof v === "string" && VERDICTS.has(v) ? v : undefined);
+
 function toRaiseProgress(raw: unknown) {
   if (!isRaw(raw)) return undefined;
   const budget = raiseBudget(raw);
@@ -149,6 +161,9 @@ function toRaiseProgress(raw: unknown) {
     // Always present: null says "unknown", so a reader never takes a missing field for "not blocked".
     blocked_by_budget: budget.blocked,
     budget_resets_at: budget.resetsAt,
+    // Whether the on-chain record meets the treasury's raise threshold; the number itself is
+    // not served. null = unknown (chain unreadable, or an older backend without the field).
+    record_threshold_met: optBool(raw.record_threshold_met) ?? null,
   };
 }
 
@@ -218,6 +233,7 @@ function statusNotes(raw: Raw): string[] {
     line.frozen === true ? "This credit line is frozen: no new draws; what is already drawn is repaid as usual." : "",
     progress.blocked_by_late === true ? "A draw was repaid after its due time, so the line can no longer be raised." : "",
     raiseBudgetNote(progress),
+    raiseThresholdNote(raw, progress),
     raiseAwaitingNote(raw, progress),
     bondNote(raw),
   ].filter((s) => s !== "");
@@ -249,10 +265,24 @@ function raiseAwaitingNote(raw: Raw, progress: Raw): string {
   if (!isRaw(raw.raise_progress) || !isRaw(raw.line)) return "";
   if (raw.line.frozen === true || raw.defaulted === true || raw.owner_defaulted === true) return "";
   if (progress.blocked_by_late === true || raiseBudget(progress).blocked !== false) return "";
+  // A backend that reports record_threshold_met must say true; an older one without the field is trusted as before.
+  if ("record_threshold_met" in progress && progress.record_threshold_met !== true) return "";
   const seconds = optCount(progress.seconds_needed);
   const timeMet = seconds !== undefined ? seconds === 0 : optCount(progress.days_needed) === 0;
   if (optCount(progress.qualified_needed) !== 0 || !timeMet) return "";
   return "Every raise condition is met: the backend's scheduled run, about every 30 minutes, sends the raise.";
+}
+
+/**
+ * The on-chain record is still below the treasury's raise threshold (record_threshold_met false): the
+ * other raise_progress fields can all look met while the scheduled run does not raise yet.
+ */
+function raiseThresholdNote(raw: Raw, progress: Raw): string {
+  if (!isRaw(raw.raise_progress) || progress.blocked_by_late === true || progress.record_threshold_met !== false) return "";
+  return (
+    "The agent's on-chain repayment record is still below the raise threshold; the raise waits until it gets " +
+    "there, and on-time repayments move it up."
+  );
 }
 
 /** The deposit, when an owner would ask about it: still held after the line closed, or kept. */
@@ -288,6 +318,7 @@ export function toCreditRecord(raw: Raw, activeLoans?: readonly OpenLoan[]): Rec
     return compact({
       ...id,
       has_record: false,
+      verdict: optVerdict(raw.verdict),
       status_notes: raw.exists === false ? [notRegistered(id.agent_id ?? "")] : undefined,
     });
   }
@@ -296,6 +327,7 @@ export function toCreditRecord(raw: Raw, activeLoans?: readonly OpenLoan[]): Rec
   return compact({
     ...identity(raw),
     has_record: true,
+    verdict: optVerdict(raw.verdict),
     line: toLine(raw.line),
     repayment: toRepayment(raw.repayment),
     active_loans_detail: activeLoans ? activeLoans.map(openLoanView) : undefined,
@@ -318,7 +350,13 @@ export interface CheckRecords {
   wallet?: ReturnType<typeof toWallet>;
   /** Set when the answer did not have the documented shape. */
   malformed?: true;
+  /** The backend's indexed data is as of this block (and its time); live chain reads are current. */
+  asOfBlock?: number;
+  asOfTime?: number;
 }
+
+const asOf = (data: Raw): Pick<CheckRecords, "asOfBlock" | "asOfTime"> =>
+  compact({ asOfBlock: optCount(data.as_of_block), asOfTime: optTimestamp(data.as_of_time) });
 
 /**
  * `check` answers one record for agent_id (which must be the agent asked
@@ -328,13 +366,14 @@ export function recordsFrom(data: unknown, requestedAgentId: string | undefined)
   if (requestedAgentId !== undefined) {
     if (!isRaw(data)) return { records: [], malformed: true };
     requireSame("check agent_id", optUintId(data.agent_id), requestedAgentId);
-    return { records: [data] };
+    return { records: [data], ...asOf(data) };
   }
   if (!isRaw(data) || !Array.isArray(data.agents)) return { records: [], malformed: true };
   const query = cleanName(data.query);
   const wallet = toWallet(data.wallet);
   return {
     records: data.agents.filter(isRaw).slice(0, MAX_RECORDS),
+    ...asOf(data),
     ...(query !== undefined ? { query } : {}),
     ...(wallet !== undefined ? { wallet } : {}),
   };

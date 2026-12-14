@@ -9,6 +9,7 @@ import {
   U5,
   UID,
   checkNoRecord,
+  noRecordData,
   checkRecord,
   loanItem,
   loansPage,
@@ -68,6 +69,7 @@ describe("credit_record", () => {
       blocked_by_late: false,
       blocked_by_budget: false,
       budget_resets_at: null,
+      record_threshold_met: true,
     };
     const record = async (raise: Record<string, unknown>) => {
       const { client } = await connect({
@@ -84,6 +86,63 @@ describe("credit_record", () => {
     const old = (await record(withoutSeconds)).raise_progress;
     expect(old).toEqual(withoutSeconds);
     expect(old).not.toHaveProperty("seconds_needed");
+  });
+
+  describe("verdict, record_threshold_met and as_of_block (backend 2026-12-14)", () => {
+    const one = async (overrides: Record<string, unknown>) => {
+      const { client } = await connect({ [ROUTE.check]: () => checkRecord(overrides), [ROUTE.loans]: () => loansPage([]) });
+      return payload(await client.callTool({ name: "credit_record", arguments: { agent_id: AGENT } }));
+    };
+
+    it("passes the documented verdicts through and drops anything else", async () => {
+      for (const v of [
+        "not_repaid_on_time",
+        "owner_not_repaid_on_time",
+        "past_due",
+        "no_repayments_yet",
+        "repaid_with_late",
+        "repaid_on_time",
+      ]) {
+        expect((await one({ verdict: v })).records[0].verdict).toBe(v);
+      }
+      expect((await one({ verdict: "trust me" })).records[0]).not.toHaveProperty("verdict");
+      const { client } = await connect({ [ROUTE.check]: () => ok({ ...noRecordData(AGENT), verdict: "no_record" }) });
+      const rec = payload(await client.callTool({ name: "credit_record", arguments: { agent_id: AGENT } })).records[0];
+      expect(rec.verdict).toBe("no_record");
+    });
+
+    it("keeps raise_progress.record_threshold_met (true / false), null when unknown or not sent", async () => {
+      const base = recordData().raise_progress as Record<string, unknown>;
+      for (const [sent, want] of [[true, true], [false, false], [null, null], [undefined, null], ["yes", null]] as const) {
+        const rp = await one({ raise_progress: { ...base, record_threshold_met: sent } });
+        expect(rp.records[0].raise_progress.record_threshold_met).toBe(want);
+      }
+      expect(JSON.stringify(await one({}))).not.toContain("score_onchain");
+    });
+
+    it("says a raise is waiting for the scheduled run only when record_threshold_met is true", async () => {
+      const ready = { ...(recordData().raise_progress as Record<string, unknown>), qualified_needed: 0 };
+      const awaiting = "Every raise condition is met";
+      expect((await one({ raise_progress: { ...ready, record_threshold_met: true } })).records[0].status_notes).toEqual(
+        expect.arrayContaining([expect.stringContaining(awaiting)]),
+      );
+      for (const sm of [false, null]) {
+        const notes = ((await one({ raise_progress: { ...ready, record_threshold_met: sm } })).records[0].status_notes ?? []) as string[];
+        expect(notes.some((n) => n.includes(awaiting))).toBe(false);
+      }
+      const below = ((await one({ raise_progress: { ...ready, record_threshold_met: false } })).records[0].status_notes ?? []) as string[];
+      expect(below.some((n) => n.includes("below the raise threshold"))).toBe(true);
+      for (const w of FORBIDDEN_WORDS) expect(below.join(" ")).not.toMatch(w);
+    });
+
+    it("passes as_of_block and as_of_time through at the top level", async () => {
+      const out = await one({ as_of_block: 147657430, as_of_time: 1797000000 });
+      expect(out.as_of_block).toBe(147657430);
+      expect(out.as_of_time).toBe(1797000000);
+      expect(out.records[0]).not.toHaveProperty("as_of_block");
+      const none = await one({});
+      expect(none).not.toHaveProperty("as_of_block");
+    });
   });
 
   it("explains an overdue borrowing with the grace deadline from the loans list", async () => {
