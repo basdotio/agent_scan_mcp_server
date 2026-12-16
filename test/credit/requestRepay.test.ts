@@ -55,7 +55,7 @@ describe("request_repay", () => {
     expect(text).toContain("baw wallet chains --json");
     expect(text).toContain("Repaying now is on time and counts as a qualifying repayment");
     for (const w of FORBIDDEN_WORDS) expect(text).not.toMatch(w);
-    expect(lastBlock(res)).toContain(`loan_id ${LOAN} (borrowed 5 U, due 5.023333333333333333 U) is due at`);
+    expect(lastBlock(res)).toContain(`loan_id ${LOAN} (borrowed 5 USDC, due 5.023333333333333333 USDC) is due at`);
   });
 
   it("before qualifies_after: says repaying now is on time but does not count yet", async () => {
@@ -165,11 +165,11 @@ describe("request_repay", () => {
         expect(allText(res)).toContain("above what this service allows");
       });
 
-      it("principal: at most 25 U by default", async () => {
+      it("principal: at most 25 USDC by default", async () => {
         expect(isError(await run(25n * U, U / 100n))).toBe(false);
         const over = await run(25n * U + 1n, 0n);
         expect(isError(over)).toBe(true);
-        expect(allText(over)).toContain("25 U");
+        expect(allText(over)).toContain("25 USDC");
       });
 
       it("fee: at most 5% of the principal by default", async () => {
@@ -182,7 +182,7 @@ describe("request_repay", () => {
       it("both caps are configurable", async () => {
         const res = await run(5n * U, U / 100n, { maxPrincipal: (4n * U).toString() });
         expect(isError(res)).toBe(true);
-        expect(allText(res)).toContain("4 U");
+        expect(allText(res)).toContain("4 USDC");
         expect(isError(await run(5n * U, U / 100n, { maxFeeBps: 10 }))).toBe(true); // 0.2% > 0.1%
       });
     });

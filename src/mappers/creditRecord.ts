@@ -297,7 +297,7 @@ function bondNote(raw: Raw): string {
   const amount = formatU(toUnitString(bond.amount));
   const at = optTimestamp(bond.releasable_after);
   const when = at === undefined ? "" : ` after ${formatUtc(at)}`;
-  const what = amount === undefined ? "deposit" : `${amount} U deposit`;
+  const what = amount === undefined ? "deposit" : `${amount} USDC deposit`;
   return `The ${what} is still held: it comes back on its own${when}, at the next scheduled run once no draw is open.`;
 }
 

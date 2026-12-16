@@ -26,11 +26,11 @@
 | `AGENT_SCAN_CREDIT_POOL` | CreditPool 代理：`borrow` / `repay` / `setDelegate` / `leave` 的目标、还款 approve 的 spender、同意书的 `verifyingContract` | 无 |
 | `AGENT_SCAN_CREDIT_TREASURY` | TreasurySponsor 代理：`firstLine` 的目标 | 无 |
 | `AGENT_SCAN_CREDIT_BOND` | InviteBond：`deposit` 的目标、押金 approve 的 spender | 无 |
-| `AGENT_SCAN_CREDIT_ASSET` | $U：每笔 `approve` 都必须发往它 | 无 |
+| `AGENT_SCAN_CREDIT_ASSET` | USDC：每笔 `approve` 都必须发往它 | 无 |
 | `AGENT_SCAN_CREDIT_ROOT_ID` | 金库的 ERC-8004 root 编号：同意书的 `sponsorId`；`request_leave` 用它核对 `bas_line` | 无 |
-| `AGENT_SCAN_CREDIT_BOND_AMOUNT` | 押金金额，$U 最小单位的十进制整数（InviteBond 的 `amount()`，不可变，等于首档 5 U = `5000000000000000000`）：押金 `approve` 的金额必须正好是它 | 无 |
+| `AGENT_SCAN_CREDIT_BOND_AMOUNT` | 押金金额，USDC 最小单位的十进制整数（InviteBond 的 `amount()`，不可变，等于首档 5 USDC = `5000000000000000000`）：押金 `approve` 的金额必须正好是它 | 无 |
 | `AGENT_SCAN_CREDIT_RECORD_LOAN_LOOKUPS` | `credit_record` 每次最多为几个有在借的 agent 拉 `loans`（`0..20`） | `5` |
-| `AGENT_SCAN_CREDIT_MAX_PRINCIPAL` | `request_borrow`（借款额）与 `request_repay`（在借列表里的本金）共用：单笔本金上限，$U 最小单位整数 | `25000000000000000000`（25 U，最高档） |
+| `AGENT_SCAN_CREDIT_MAX_PRINCIPAL` | `request_borrow`（借款额）与 `request_repay`（在借列表里的本金）共用：单笔本金上限，USDC 最小单位整数 | `25000000000000000000`（25 USDC，最高档） |
 | `AGENT_SCAN_CREDIT_MAX_FEE_BPS` | `request_borrow`（calldata 的 `maxFee`）与 `request_repay`（在借列表里的费用）共用：费用上限，占本金的基点（`0..10000`） | `500`（5%；部署参数是每 30 天 1%、期限最长 30 天） |
 
 - 七个部署变量（链 ID、四个合约地址、root、押金金额）**全设或全不设**。全不设：服务照常启动（7 个查询工具不受影响），7 个信用工具对任何调用都返回 "BAS Credit tools are not configured …" 的错误，不请求后端、不返回任何交易或同意书（fail closed），启动日志告警。只设了一部分、链 ID 不是 56/97、地址不是非零 20 字节、混合大小写但 EIP-55 校验和不对、四个合约地址有重复、root 编号不是正整数、押金金额不是正的最小单位整数（`5.0`、`5e18` 都不行）：启动直接失败并指出是哪个变量。
@@ -51,8 +51,8 @@
 ### 钉死部署（每笔逐项，不符整组不返回）
 
 - 每笔交易：`chain_id` 等于 `AGENT_SCAN_CREDIT_CHAIN_ID`（字符串）；`to` 等于该调用应发往的已配置合约；`data` 非空且为整字节十六进制；`value` 必须为 `"0"`；`gas` 为正整数。后端的 `description` 不透出。
-  - 还款：第一笔 `approve` 发往 $U，`spender` 是资金池；第二笔 `repay` 发往资金池。
-  - 缴押金（eligibility 的 `need_bond`、line 的 `NEED_BOND`）：第一笔 `approve` 发往 $U，`spender` 是押金合约；第二笔 `deposit` 发往押金合约。
+  - 还款：第一笔 `approve` 发往 USDC，`spender` 是资金池；第二笔 `repay` 发往资金池。
+  - 缴押金（eligibility 的 `need_bond`、line 的 `NEED_BOND`）：第一笔 `approve` 发往 USDC，`spender` 是押金合约；第二笔 `deposit` 发往押金合约。
   - 借款 `borrow` 发往资金池；开额度 `firstLine` 发往金库。
   - 设代理 `setDelegate`、退出 `leave` 发往资金池。
 - 同意书（eligibility 返回的、以及 `request_line` 收到的整个 EIP-712 对象）：域的 `name == "BAS Credit"`、`version == "1"`、`chainId` 等于配置、`verifyingContract` 是资金池，域里不能有别的字段；`types` 只能有 `EIP712Domain` 与 `Consent` 两项，字段名、类型、顺序与合约完全一致；`agentId` 是本 agent，`sponsorId` 是配置的 root，`maxPremiumBps == 0`。`request_line` 只收到 `message` 时也在本地查 `agentId`、`sponsorId`、溢价和是否过期，再请求后端。
@@ -66,7 +66,7 @@
 - `request_line`（成功与带交易的 `INVITE_PENDING`）：`firstLine` 的 `id` 是本 agent，内嵌的同意书与本次提交的逐字段相同、`sponsorId` 是 root、`maxPremiumBps == 0`；展示给 owner 的邀请金额、是否押金、过期时间取自 calldata，并要求与后端 `invite` 一致。
 - `request_delegate`：回显的 `agent_id`、`delegate` 等于请求，`clears` 与"是否零地址"一致，`owner` 是非零地址且不等于要设的代理；`setDelegate(id, delegate)` 的 `id`、`delegate` 与请求一致。
 - `request_leave`：回显的 `agent_id` 等于请求；`bas_line` 必须等于"`sponsor_id` == 配置的 root"；`line_usd`、`bond.amount_usd` 必须正好等于旁边的最小单位金额；`leave(agentId)` 是本 agent。
-- `amount_usd`（档位、邀请、`credit_record` 的额度与未按期归还记录）必须正好等于旁边的金额（邀请按 calldata 里的金额；1 U 按 1 美元，`"5.0"` 与 `"5"` 等价），不一致整个结果不返回；没有可比的金额时丢弃 `amount_usd`。
+- `amount_usd`（档位、邀请、`credit_record` 的额度与未按期归还记录）必须正好等于旁边的金额（邀请按 calldata 里的金额；1 USDC 按 1 美元，`"5.0"` 与 `"5"` 等价），不一致整个结果不返回；没有可比的金额时丢弃 `amount_usd`。
 
 ### gas 下限（BSC 主网分叉实测）
 
@@ -81,7 +81,7 @@
 - 按 `address` / `name` 查询最多 20 个 agent；只为前 `AGENT_SCAN_CREDIT_RECORD_LOAN_LOOKUPS`（默认 5）个有在借的 agent 拉 `loans`，其余只给 `check` 的汇总，并在 `loans_detail_note` 与提醒里说明（一次调用最多 1 + N 个后端请求，原来最多 21 个）。
 - `line.basis` 只认这四个值（`bond`、`agent_id`、`agent_id_work`、`returning`），其他值连同 `basis_label` 一起丢弃；`name` 与回显的 `query` 去掉控制字符、格式字符（双向覆盖、零宽字符）、换行，合并空白，最长 100 个字符，清洗后为空则为 `null`。
 - `bond`（2026-12-08 起，后端 `check` 的同名字段）：该 agent 最近一笔押金，从没缴过为 `null`。`status` 只认这三个值（`active` / `released` / `slashed`），另给 `status_label`（`held` / `returned` / `forfeited`）；`amount_usd` 必须等于 `amount` 换算的值，否则整次调用报错；`depositor`、`deposit_tx`、`close_tx` 格式不对时丢弃该字段；未知状态或结构不对时整个 `bond` 丢弃，不猜。`releasable_after` 只在 `active` 时有值。额度已关闭而押金仍在押时，`status_notes` 说明何时自动退回；押金被没收时也说明。
-- `raise_progress.blocked_by_budget`、`budget_resets_at`（2026-12-08 起，后端 `check` 的同名字段，紧跟 `blocked_by_late`）：金库本周期剩余的提额预算（`treasury.raiseRoom()`）不够这次提额（25 U 减当前额度）时为 `true`，后端定时任务也会等预算重置，此时其他字段全满足也不会提额；够为 `false`；后端读不到链为 `null`（未知，两头都不说）。`budget_resets_at` 只在 `true` 时有值：下个周期最早开始的 unix 秒，届时预算回满；其余情况为 `null`。两个字段始终输出：旧后端不发、`blocked_by_budget` 不是布尔值时为 `null`；`budget_resets_at` 不是合法时间戳，或 `blocked_by_budget` 不是 `true` 时为 `null`。`true` 时 `status_notes` 加一句（英文，按 `formatUtc` 格式写重置时间，没有时间就不写 "until …"），说明这是全网的提额预算、与该 agent 无关、还款照样计入；`blocked_by_late` 为 `true` 时已不可能再提额，不加这句。`false` / `null` 不加。 另一句（2026-12-08 起）：提额条件全满足（`qualified_needed` 为 0，`seconds_needed` 为 0；后端没给 `seconds_needed` 时看 `days_needed`）、`blocked_by_budget` 为 `false`、额度在且未冻结、agent 与 owner 都没有未按时归还时，`status_notes` 说明"条件已满足，后端定时任务（约每 30 分钟）会发出提额"，免得刚还完第三笔的 owner 以为卡住了；预算未知（`null`）时不说。
+- `raise_progress.blocked_by_budget`、`budget_resets_at`（2026-12-08 起，后端 `check` 的同名字段，紧跟 `blocked_by_late`）：金库本周期剩余的提额预算（`treasury.raiseRoom()`）不够这次提额（25 USDC 减当前额度）时为 `true`，后端定时任务也会等预算重置，此时其他字段全满足也不会提额；够为 `false`；后端读不到链为 `null`（未知，两头都不说）。`budget_resets_at` 只在 `true` 时有值：下个周期最早开始的 unix 秒，届时预算回满；其余情况为 `null`。两个字段始终输出：旧后端不发、`blocked_by_budget` 不是布尔值时为 `null`；`budget_resets_at` 不是合法时间戳，或 `blocked_by_budget` 不是 `true` 时为 `null`。`true` 时 `status_notes` 加一句（英文，按 `formatUtc` 格式写重置时间，没有时间就不写 "until …"），说明这是全网的提额预算、与该 agent 无关、还款照样计入；`blocked_by_late` 为 `true` 时已不可能再提额，不加这句。`false` / `null` 不加。 另一句（2026-12-08 起）：提额条件全满足（`qualified_needed` 为 0，`seconds_needed` 为 0；后端没给 `seconds_needed` 时看 `days_needed`）、`blocked_by_budget` 为 `false`、额度在且未冻结、agent 与 owner 都没有未按时归还时，`status_notes` 说明"条件已满足，后端定时任务（约每 30 分钟）会发出提额"，免得刚还完第三笔的 owner 以为卡住了；预算未知（`null`）时不说。
 - `raise_progress.record_threshold_met`（2026-12-14 起，后端 `check` 的同名字段）：链上还款记录是否达到金库的提额门槛（只给是/否，不给数字），`true` / `false`，读不到或旧后端为 `null`，总是输出。为 `false` 时 `status_notes` 加一句"链上还款记录还没到提额门槛"；"等下一轮定时任务提额"那句只在它为 `true`（或旧后端没有这个字段）时才给。
 - `verdict`（2026-12-14 起，每条记录，包括无记录的）：后端对记录里已有事实的一词结论，按优先级取第一个成立的：`not_repaid_on_time` > `owner_not_repaid_on_time` > `past_due` > `no_record` > `no_repayments_yet` > `repaid_with_late` > `repaid_on_time`；不在这几个值里的丢弃。
 - 顶层 `as_of_block`、`as_of_time`（2026-12-14 起）：后端索引数据新到哪个区块及其时间，原样透出。额度、押金、还款记录、未按时归还、wallet 这些字段都来自索引，以它为准；实时读链、不受它约束的只有 `exists`、`bond.releasable_after`、`raise_progress` 的 `blocked_by_budget` / `budget_resets_at` / `record_threshold_met` 和 pool 的 `budgets`。
@@ -98,7 +98,7 @@
 
 每个工具在返回末尾附一个文本块（`Reminders:`），逐笔列出该 agent 的在借：
 
-- 未到期：`loan_id 7 (borrowed 5 U, due 5.023333333333333333 U) is due at 2026-12-20 08:00 UTC; repaying after 2026-12-13 08:00 UTC and by the due time counts as a qualifying repayment`
+- 未到期：`loan_id 7 (borrowed 5 USDC, due 5.023333333333333333 USDC) is due at 2026-12-20 08:00 UTC; repaying after 2026-12-13 08:00 UTC and by the due time counts as a qualifying repayment`
 - 已逾期、宽限期内：`loan_id 7 (…) is past due; the grace period runs until …, after that anyone may mark it not repaid on time, and the mark is permanent`
 - 宽限期已过：`… is past due and its grace period ended at …: anyone may now mark it not repaid on time, and the mark is permanent. Repay it now`
 - 末尾一行告诉 owner 用 `request_repay` 加上面的 `loan_id` 还款。
@@ -133,6 +133,6 @@
 
 ## 测试
 
-`test/credit/`：fixture（`fixtures.ts`）由后端接口文档的示例改写，交易的 calldata 是真实 ABI 编码；测试服务器钉在 `harness.ts` 的 `TEST_DEPLOYMENT`（链 56、池 / 金库 / $U / 押金合约、root 1）。每个工具都有成功用例和业务拒绝用例，另有 `need_bond`、带交易的 `INVITE_PENDING`、借款报价或 calldata 不一致被拒、还款两笔交易（及其各种不一致）、设代理与退出的报价和 calldata 不一致被拒（`requestDelegate.test.ts`、`requestLeave.test.ts`）、7 个工具请求的后端路径、`qualifies_after` 的三种情况、用词、可见字段、私钥拦截、交易校验与无签名库的检查。
+`test/credit/`：fixture（`fixtures.ts`）由后端接口文档的示例改写，交易的 calldata 是真实 ABI 编码；测试服务器钉在 `harness.ts` 的 `TEST_DEPLOYMENT`（链 56、池 / 金库 / USDC / 押金合约、root 1）。每个工具都有成功用例和业务拒绝用例，另有 `need_bond`、带交易的 `INVITE_PENDING`、借款报价或 calldata 不一致被拒、还款两笔交易（及其各种不一致）、设代理与退出的报价和 calldata 不一致被拒（`requestDelegate.test.ts`、`requestLeave.test.ts`）、7 个工具请求的后端路径、`qualifies_after` 的三种情况、用词、可见字段、私钥拦截、交易校验与无签名库的检查。
 
 审查问题的回归用例：`deployment.test.ts`（未配置时 7 个工具都拒绝；篡改 `to`、spender、链 ID、同意书的域 / 类型 / `sponsorId` 各场景）、`errorReminders.test.ts`（出错路径的提醒）、`address.test.ts`（keccak-256 与 EIP-55 向量）、`test/config.test.ts`（配置读取与校验），`test/backendUrl.test.ts`（`AGENT_SCAN_API_BASE` 两种写法下所有路由的请求地址），以及各工具文件里标 `(M6)`、`(L5)` 的用例。后端用替换后的 `fetch` 模拟，经内存传输走完整的 MCP 调用链。

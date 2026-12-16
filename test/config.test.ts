@@ -44,7 +44,7 @@ describe("loadConfig: BAS Credit deployment", () => {
     });
   });
 
-  it("repay caps: max principal default 25 U, max fee default 500 bps (5%), both configurable", () => {
+  it("repay caps: max principal default 25 USDC, max fee default 500 bps (5%), both configurable", () => {
     env(CREDIT_ENV);
     expect(loadConfig().credit).toMatchObject({ maxPrincipal: "25000000000000000000", maxFeeBps: 500 });
     vi.stubEnv("AGENT_SCAN_CREDIT_MAX_PRINCIPAL", "100000000000000000000");
@@ -94,7 +94,7 @@ describe("loadConfig: BAS Credit deployment", () => {
     ["mixed-case address with a wrong EIP-55 checksum", { AGENT_SCAN_CREDIT_POOL: "0x5fC8d32690cc91D4c39d9d3abcBD16989F875707" }],
     ["root id not an integer", { AGENT_SCAN_CREDIT_ROOT_ID: "1.5" }],
     ["bond amount zero", { AGENT_SCAN_CREDIT_BOND_AMOUNT: "0" }],
-    ["bond amount in U instead of smallest units", { AGENT_SCAN_CREDIT_BOND_AMOUNT: "5.0" }],
+    ["bond amount in USDC instead of smallest units", { AGENT_SCAN_CREDIT_BOND_AMOUNT: "5.0" }],
     ["bond amount in exponent form", { AGENT_SCAN_CREDIT_BOND_AMOUNT: "5e18" }],
   ])("invalid value fails fast: %s", (_name, patch) => {
     env({ ...CREDIT_ENV, ...patch });

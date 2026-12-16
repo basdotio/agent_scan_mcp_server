@@ -14,7 +14,7 @@ export const UNTRUSTED_TEXT_NOTICE =
 
 /** Credit spec §9.4: tools that hand out money-moving transactions. */
 export const MONEY_NOTICE =
-  "This involves REAL FUNDS ($U on BSC). Only call it when the agent's owner has explicitly agreed to this specific action. " +
+  "This involves REAL FUNDS (USDC on BSC). Only call it when the agent's owner has explicitly agreed to this specific action. " +
   "This service never holds keys, never signs and never broadcasts: it only returns unsigned transactions " +
   "(to / data / value / gas) for the owner to review and send. Never pass a private key or seed phrase to any tool.";
 

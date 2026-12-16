@@ -1,5 +1,5 @@
 /**
- * $U amount helpers. $U has 18 decimals (credit spec §2); amounts travel as
+ * USDC amount helpers. USDC has 18 decimals (credit spec §2); amounts travel as
  * decimal strings only, in and out: a JSON number may already have lost
  * precision (anything above 2^53, or a fraction), so it is never an amount.
  */
@@ -16,7 +16,7 @@ export function parseUAmount(input: string): bigint {
   const s = input.trim();
   if (!U_AMOUNT_PATTERN.test(s)) {
     throw new CreditInputError(
-      "The amount is not valid: give it in U as a plain decimal (for example 5 or 12.5), with at most 18 decimal places.",
+      "The amount is not valid: give it in USDC as a plain decimal (for example 5 or 12.5), with at most 18 decimal places.",
     );
   }
   const [whole, frac = ""] = s.split(".");
@@ -41,8 +41,8 @@ export function optDecimal(v: unknown): string | undefined {
 }
 
 /**
- * A `_usd` decimal as $U smallest units (1 U = 1 USD), so it can be compared
- * with the amount it describes. Undefined when it has more precision than $U.
+ * A `_usd` decimal as USDC smallest units (1 USDC counted as 1 USD), so it can be compared
+ * with the amount it describes. Undefined when it has more precision than USDC.
  */
 export function usdToUnits(usd: string): bigint | undefined {
   const [whole, frac = ""] = usd.split(".");

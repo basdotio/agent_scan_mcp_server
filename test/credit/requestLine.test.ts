@@ -181,7 +181,7 @@ describe("request_line", () => {
     expect(out).toMatchObject({ ok: false, reason: "NEED_BOND", next_step: "deposit_bond" });
     expect(out).not.toHaveProperty("tier");
     expect(out.bond_transactions.map((t: { gas: number }) => t.gas)).toEqual([100000, 350000]);
-    expect(out.instructions.join("\n")).toContain("lets the bond contract take 5 U");
+    expect(out.instructions.join("\n")).toContain("lets the bond contract take 5 USDC");
   });
 
   it("NEED_BOND on line: refuses an approve that is not for the configured bond amount", async () => {

@@ -204,7 +204,7 @@ export const eligibilityNeedBond = (overrides: Record<string, unknown> = {}) =>
     tier: { basis: "bond", amount: U5, amount_usd: "5", bonded: true },
     checks: eligibilityChecks,
     next_step: "deposit_bond",
-    notes: ["The bond channel opens the first line only."],
+    notes: ["The bond channel only opens a 5 USDC line; a raise to 25 USDC comes from the repayment record."],
     consent: consentTypedData(),
     bond_transactions: bondTransactions(),
     ...overrides,

@@ -62,8 +62,8 @@ interface BorrowQuoteOut {
 function requireMaxFeeWithinCap(amount: string, maxFee: string, caps: CreditCaps): void {
   if (!overFeeCap(BigInt(amount), BigInt(maxFee), caps)) return;
   throw new CreditUpstreamError(
-    `The fee cap in the borrow transaction (maxFee) is ${formatU(maxFee)} U, more than ${feeCapText(caps)} of ` +
-      `the ${formatU(amount)} U drawn (this service's own fee cap, independent of the backend), so for safety no ` +
+    `The fee cap in the borrow transaction (maxFee) is ${formatU(maxFee)} USDC, more than ${feeCapText(caps)} of ` +
+      `the ${formatU(amount)} USDC drawn (this service's own fee cap, independent of the backend), so for safety no ` +
       "borrow transaction was returned. Contact us to look into it.",
     `borrow: maxFee ${maxFee} over ${caps.maxFeeBps} bps of amount ${amount}`,
   );
@@ -146,7 +146,7 @@ function borrowInstructions(q: BorrowQuoteOut, tx: PendingTx): string[] {
           : "; if it is still not repaid after the grace period, anyone may mark it not repaid on time, and the mark is permanent.")
       : "The backend gave no due time; if it is not repaid by the due time and the grace period, anyone may mark it not repaid on time, and the mark is permanent.";
   return [
-    `Borrow ${q.principal_u} U for ${q.term_days} day(s), fee ${q.fee_u} U (the full fee is charged even if repaid early); ${q.due_u} U is due.`,
+    `Borrow ${q.principal_u} USDC for ${q.term_days} day(s), fee ${q.fee_u} USDC (the full fee is charged even if repaid early); ${q.due_u} USDC is due.`,
     `Recipient: ${q.to} (any address except the pool itself can receive it; the owner should confirm it).`,
     due,
     termAdvice(q),

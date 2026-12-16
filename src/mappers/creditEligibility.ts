@@ -81,14 +81,14 @@ export function toConsentTypedData(raw: unknown, agentId: string, dep: CreditDep
 
 export interface BondTransactions {
   transactions: PendingTx[];
-  /** Amount the approve lets the bond contract take, in U. */
+  /** Amount the approve lets the bond contract take, in USDC. */
   amountU: string;
 }
 
 /**
- * `bond_transactions` = [U.approve(bond, amount), bond.deposit(agentId)]
+ * `bond_transactions` = [USDC.approve(bond, amount), bond.deposit(agentId)]
  * (creditLineTx.go BondDeposit). The approve must be sent to the configured
- * $U, name the configured bond contract as spender and be for exactly the
+ * USDC, name the configured bond contract as spender and be for exactly the
  * configured bond amount (InviteBond.amount(), immutable; M6), never a
  * backend figure: line's NEED_BOND carries no tier at all. The deposit must
  * be sent to the configured bond contract and be for this agent.
@@ -111,7 +111,7 @@ export function bondInstructions(bond: BondTransactions): string[] {
   const amountU = bond.amountU;
   return [
     "Bond first: the owner sends the two transactions in bond_transactions in order: the first lets the bond " +
-      `contract take ${amountU} U, the second deposits the bond (only the owner can send it). Continue once both are on chain.`,
+      `contract take ${amountU} USDC, the second deposits the bond (only the owner can send it). Continue once both are on chain.`,
     bawTxHint(bond.transactions[0].chain_id),
     HOSTED_NOTICE,
   ];

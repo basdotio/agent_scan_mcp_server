@@ -8,7 +8,7 @@
  *
  * Cross-checks (fail closed): the echoed loan_id equals the request; exactly
  * two transactions on the configured chain; the first is sent to the
- * configured $U and is approve(pool, due) with the configured pool as spender;
+ * configured USDC and is approve(pool, due) with the configured pool as spender;
  * the second is sent to the configured pool and is pool.repay(loanId, agentId,
  * due) for this loan and the echoed agent.
  *
@@ -139,7 +139,7 @@ export function toRepayQuote(data: Raw, loanId: string, ctx: RepayContext) {
     ...Object.fromEntries(Object.entries(state).filter(([, v]) => v !== undefined)),
     transactions,
     instructions: [
-      `${dueU} U is due (principal plus the full fee), repaid in one go; partial repayment is not supported.`,
+      `${dueU} USDC is due (principal plus the full fee), repaid in one go; partial repayment is not supported.`,
       ...timingLine({ ...state, dueAt, defaultableAt, qualifiesAfter }, now),
       "Send the two transactions in transactions in order: first approve (lets the pool take the amount due), then repay. Any address may repay.",
       `Suggested gas: approve ${transactions[0].gas}, repay ${transactions[1].gas}.`,

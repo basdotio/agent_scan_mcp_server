@@ -55,7 +55,7 @@ describe("credit_record", () => {
     expect(allText(res)).not.toMatch(/score|113|leak\.example/);
 
     const tail = lastBlock(res);
-    expect(tail).toContain(`loan_id ${LOAN} (borrowed 5 U, due 5.023333333333333333 U) is due at`);
+    expect(tail).toContain(`loan_id ${LOAN} (borrowed 5 USDC, due 5.023333333333333333 USDC) is due at`);
     expect(tail).toContain("counts as a qualifying repayment");
     expect(tail).toContain("request_repay");
   });
@@ -154,7 +154,7 @@ describe("credit_record", () => {
     });
 
     const tail = lastBlock(await client.callTool({ name: "credit_record", arguments: { agent_id: AGENT } }));
-    expect(tail).toContain(`loan_id ${LOAN} (borrowed 5 U, due 5.023333333333333333 U) is past due; the grace period runs until`);
+    expect(tail).toContain(`loan_id ${LOAN} (borrowed 5 USDC, due 5.023333333333333333 USDC) is past due; the grace period runs until`);
     expect(tail).toContain("after that anyone may mark it not repaid on time, and the mark is permanent");
   });
 
@@ -177,7 +177,7 @@ describe("credit_record", () => {
     expect(isError(res)).toBe(false);
     expect(payload(res).records[0]).not.toHaveProperty("active_loans_detail");
     const tail = lastBlock(res);
-    expect(tail).toContain("1 outstanding borrowing(s) (5 U), due at");
+    expect(tail).toContain("1 outstanding borrowing(s) (5 USDC), due at");
     expect(tail).toContain("Could not get the loan_id");
   });
 

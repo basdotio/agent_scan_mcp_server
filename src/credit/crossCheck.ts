@@ -30,7 +30,7 @@ export function requireSameAddress(field: string, got: string | undefined, want:
   requireSame(field, got?.toLowerCase(), want.toLowerCase());
 }
 
-/** A `_usd` amount (from optDecimal) must describe exactly `units` smallest units of $U. */
+/** A `_usd` amount (from optDecimal) must describe exactly `units` smallest units of USDC. */
 export function requireUsdOf(field: string, usd: string, units: string): void {
   if (usdToUnits(usd) !== BigInt(units)) {
     throw new CreditUpstreamError(UPSTREAM_DATA_REFUSED, `${field}: ${usd} does not match ${units} units`);

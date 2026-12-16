@@ -27,8 +27,8 @@ export const overPrincipalCap = (principal: bigint, caps: CreditCaps): boolean =
 export const overFeeCap = (principal: bigint, fee: bigint, caps: CreditCaps): boolean =>
   fee * BPS > principal * BigInt(caps.maxFeeBps);
 
-/** "25 U" */
-export const principalCapText = (caps: CreditCaps): string => `${formatU(caps.maxPrincipal)} U`;
+/** "25 USDC" */
+export const principalCapText = (caps: CreditCaps): string => `${formatU(caps.maxPrincipal)} USDC`;
 
 /** "5%" */
 export const feeCapText = (caps: CreditCaps): string => `${caps.maxFeeBps / 100}%`;
