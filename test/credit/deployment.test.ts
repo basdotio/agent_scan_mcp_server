@@ -1,6 +1,6 @@
 /**
  * H2: every transaction and consent is pinned to the configured deployment
- * (AGENT_SCAN_CREDIT_*): chain id, pool, treasury, bond, $U, treasury root and
+ * (AGENT_SCAN_CREDIT_*): chain id, pool, treasury, bond, USDC, treasury root and
  * the pool's EIP-712 domain. These are the review's probe scenarios: a
  * tampered backend that keeps each answer internally consistent but points it
  * at an attacker.
@@ -99,7 +99,7 @@ describe("request_borrow: borrow goes to the configured pool on the configured c
   });
 });
 
-describe("request_repay: approve on $U for the pool, repay on the pool", () => {
+describe("request_repay: approve on USDC for the pool, repay on the pool", () => {
   it("refuses approve(attacker) paired with a repay sent to the attacker (spender == second to)", async () => {
     const [approve, pay] = repayTransactions({ spender: ADDR.attacker });
     await refused(ROUTE.repay, () => repayQuote({ transactions: [approve, { ...pay, to: ADDR.attacker }] }), repay);
@@ -109,7 +109,7 @@ describe("request_repay: approve on $U for the pool, repay on the pool", () => {
     await refused(ROUTE.repay, () => repayQuote({}, { spender: ADDR.attacker }), repay);
   });
 
-  it("refuses an approve sent to a token other than $U", async () => {
+  it("refuses an approve sent to a token other than USDC", async () => {
     const [approve, pay] = repayTransactions();
     await refused(ROUTE.repay, () => repayQuote({ transactions: [{ ...approve, to: ADDR.attacker }, pay] }), repay);
   });
@@ -120,7 +120,7 @@ describe("request_repay: approve on $U for the pool, repay on the pool", () => {
   });
 });
 
-describe("bond transactions: approve on $U for the bond contract, deposit on the bond contract", () => {
+describe("bond transactions: approve on USDC for the bond contract, deposit on the bond contract", () => {
   const tamperedBond = () => [
     tx(ADDR.token, encodeCall(SEL.approve, [ADDR.attacker, U5]), 100000),
     tx(ADDR.attacker, encodeCall(SEL.deposit, [AGENT]), 350000),
@@ -130,7 +130,7 @@ describe("bond transactions: approve on $U for the bond contract, deposit on the
     await refused(ROUTE.eligibility, () => eligibilityNeedBond({ bond_transactions: tamperedBond() }), eligibility);
   });
 
-  it("eligibility need_bond: refuses an approve sent to a token other than $U", async () => {
+  it("eligibility need_bond: refuses an approve sent to a token other than USDC", async () => {
     const [approve, deposit] = bondTransactions();
     await refused(
       ROUTE.eligibility,

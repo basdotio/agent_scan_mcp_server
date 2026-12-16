@@ -118,7 +118,7 @@ function bondLine(bond: LeaveBondOut, owner: string, now: number): string {
   const when =
     bond.releasable_after !== undefined && bond.releasable_after > now ? ` after ${formatUtc(bond.releasable_after)}` : "";
   return (
-    `The ${bond.amount_u} U bond goes back to the address that paid it, ${bond.depositor}${whose}: once the leave ` +
+    `The ${bond.amount_u} USDC bond goes back to the address that paid it, ${bond.depositor}${whose}: once the leave ` +
     `is on chain, the keeper returns it automatically${when} (anyone may also call release on the bond contract); ` +
     "the owner does not need to do anything."
   );
@@ -144,9 +144,9 @@ export function toLeaveQuote(data: Raw, agentId: string, dep: CreditDeployment, 
 
   const lineU = formatU(line) ?? line;
   const whose = basLine
-    ? `the whole ${lineU} U BAS Credit line goes back to the treasury`
+    ? `the whole ${lineU} USDC BAS Credit line goes back to the treasury`
     : `this line is from another sponsor (agent ID ${sponsorId}), not the BAS Credit treasury, and the whole ` +
-      `${lineU} U goes back to that sponsor (the bond contract only takes BAS Credit treasury lines or agents with ` +
+      `${lineU} USDC goes back to that sponsor (the bond contract only takes BAS Credit treasury lines or agents with ` +
       "no sponsor, so leaving is how to open a line here)";
   return {
     ok: true as const,

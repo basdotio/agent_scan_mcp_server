@@ -26,7 +26,7 @@ import {
 
 afterEach(() => vi.unstubAllGlobals());
 
-const REMINDER = `loan_id ${LOAN} (borrowed 5 U, due 5.023333333333333333 U) is due at`;
+const REMINDER = `loan_id ${LOAN} (borrowed 5 USDC, due 5.023333333333333333 USDC) is due at`;
 const active = { [ROUTE.loans]: () => loansPage([loanItem()]), [ROUTE.check]: () => checkRecord() };
 const internalError = () => ({ code: 1, status: "failed", msg: "Internal Error" });
 

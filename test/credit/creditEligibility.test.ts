@@ -90,7 +90,7 @@ describe("credit_eligibility", () => {
     const out = payload(res);
     expect(out).toMatchObject({ ok: true, status: "need_bond", reason: "NEED_BOND", next_step: "deposit_bond" });
     expect(out.tier).toMatchObject({ basis: "bond", bonded: true });
-    expect(out.notes).toEqual(["The bond channel opens the first line only."]);
+    expect(out.notes).toEqual(["The bond channel only opens a 5 USDC line; a raise to 25 USDC comes from the repayment record."]);
     expect(out.consent.message.maxPremiumBps).toBe("0");
     const [approve, deposit] = bondTransactions();
     expect(out.bond_transactions).toEqual([
@@ -99,7 +99,7 @@ describe("credit_eligibility", () => {
     ]);
     const text = out.instructions.join("\n");
     expect(text).toContain("Bond first");
-    expect(text).toContain("lets the bond contract take 5 U");
+    expect(text).toContain("lets the bond contract take 5 USDC");
     // spec §9.5: every baw example names the chain (56 / 97), or the wallet may send to the wrong one
     expect(text).toContain(
       "baw contract-call preview --binanceChainId 56 --from <Agentic Wallet address> --to <to> --value 0 --inputData <data> --gasLimit <gas>",
@@ -228,7 +228,7 @@ describe("credit_eligibility", () => {
     });
     const res = await call(client);
     expect(payload(res).reason).toBe("ALREADY_LINED");
-    expect(lastBlock(res)).toContain(`loan_id ${LOAN} (borrowed 5 U, due 5.023333333333333333 U) is due at`);
+    expect(lastBlock(res)).toContain(`loan_id ${LOAN} (borrowed 5 USDC, due 5.023333333333333333 USDC) is due at`);
   });
 
   it("says it could not confirm active borrowings when the loans lookup fails", async () => {

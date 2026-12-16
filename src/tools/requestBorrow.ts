@@ -16,13 +16,13 @@ import { toBorrowQuote } from "../mappers/creditBorrow.js";
 const inputShape = {
   agent_id: AgentId,
   amount: UAmountInput.describe(
-    'Amount to borrow in U, as a decimal string (e.g. "5"); JSON numbers are refused. Sent to the backend in smallest units.',
+    'Amount to borrow in USDC, as a decimal string (e.g. "5"); JSON numbers are refused. Sent to the backend in smallest units.',
   ),
   term_days: TermDays.describe(
     "Term in whole days. The quote returns the recommended minimum term and the time after which repaying counts toward a higher line.",
   ),
   to: Recipient.describe(
-    "Address that receives the borrowed U; any non-zero address except the pool contract itself (the pool " +
+    "Address that receives the borrowed USDC; any non-zero address except the pool contract itself (the pool " +
       "rejects a borrow to itself). Mixed case must be a valid EIP-55 checksum. The owner should confirm it.",
   ),
 };
@@ -52,7 +52,7 @@ export function registerRequestBorrow(server: McpServer, client: BackendClient):
       const dep = requireDeployment(client.credit.deployment);
       if (to.toLowerCase() === dep.pool.toLowerCase()) {
         throw new CreditInputError(
-          "The pool contract cannot receive the borrowed U: the pool rejects a borrow to itself (InvalidParams), " +
+          "The pool contract cannot receive the borrowed USDC: the pool rejects a borrow to itself (InvalidParams), " +
             "so no transaction was prepared. Use the agent's or the owner's own wallet.",
         );
       }

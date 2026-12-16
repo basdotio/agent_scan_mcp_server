@@ -13,9 +13,9 @@ export const ChecksummedAddress = EvmAddress.refine(
   "bad EIP-55 checksum: copy the address exactly, or write it all in lower case",
 );
 
-/** Where borrowed U is sent: any address but the zero address (the tokens would be burned). The pool
+/** Where borrowed USDC is sent: any address but the zero address (the tokens would be burned). The pool
  *  itself is refused by request_borrow against the configured deployment (the pool reverts InvalidParams). */
-export const Recipient = ChecksummedAddress.refine((a) => !isZeroAddress(a), "the zero address cannot receive U");
+export const Recipient = ChecksummedAddress.refine((a) => !isZeroAddress(a), "the zero address cannot receive USDC");
 
 /** uint256 as a decimal string (numbers within the safe range are accepted). */
 export const UintString = z
@@ -41,14 +41,14 @@ export const DotAiName = z
   .regex(/^[^\s/?#&=%]{1,96}\.ai$/i, "expected a .ai name, e.g. example.ai");
 
 /**
- * Amount in whole U as a decimal string (≤ 18 fractional digits); converted
+ * Amount in whole USDC as a decimal string (≤ 18 fractional digits); converted
  * to smallest units before sending. JSON numbers are refused: they may have
  * lost precision before reaching us.
  */
 export const UAmountInput = z
   .string()
   .trim()
-  .regex(U_AMOUNT_PATTERN, 'expected an amount in U as a decimal string, e.g. "5" or "12.5"');
+  .regex(U_AMOUNT_PATTERN, 'expected an amount in USDC as a decimal string, e.g. "5" or "12.5"');
 
 /** Whole days; the pool enforces its own min/max term. */
 export const TermDays = z.number().int().min(1).max(365);

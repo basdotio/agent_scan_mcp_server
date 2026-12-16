@@ -60,7 +60,7 @@ export function aggregateFromRecord(record: Raw): LoanStatus {
   return {
     count: Math.min(MAX_COUNT, Math.max(0, Math.trunc(num(rep.active_loans)))),
     loans: [],
-    principalOutU: optDecimal(rep.principal_out_usd), // $U: 1 U = 1 USD, so _usd is the U amount
+    principalOutU: optDecimal(rep.principal_out_usd), // USDC: 1 USDC counted as 1 USD, so _usd is the USDC amount
     nextDueAt: optTimestamp(rep.next_due_at),
     pastDue: rep.past_due === true,
   };

@@ -29,7 +29,7 @@ export const TEST_DEPLOYMENT: CreditDeployment = {
   bond: CONTRACTS.bond,
   asset: CONTRACTS.token,
   rootId: ROOT_ID,
-  /** InviteBond.amount(): the first tier, 5 U. */
+  /** InviteBond.amount(): the first tier, 5 USDC. */
   bondAmount: "5000000000000000000",
 };
 

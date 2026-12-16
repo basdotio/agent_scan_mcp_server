@@ -52,7 +52,7 @@ npm run build && npm start
 |------|------|
 | `AGENT_SCAN_API_BASE` | **必填**，后端 base URL，两种写法均可：公网网关 `https://www.agent.bas.io/agent/api`（外部用户），或自建后端的根地址如 `http://localhost:8080` |
 | `AGENT_SCAN_AUTH_TOKEN` | 设置后启用 Bearer 鉴权（常量时间比较） |
-| `AGENT_SCAN_ALLOWED_ORIGINS` | Origin 白名单（逗号分隔），防 DNS rebinding；缺省接受任意（仅开发） |
+| `AGENT_SCAN_ALLOWED_ORIGINS` | 允许的 Origin 列表（逗号分隔），防 DNS rebinding；缺省接受任意（仅开发） |
 | `AGENT_SCAN_TRUST_PROXY` | 反代/ELB 后的跳数，**必设**否则 per-IP 限流失效 |
 | `AGENT_SCAN_RATE_LIMIT` | 每 IP 每分钟上限，默认 60 |
 | `AGENT_SCAN_SESSION_TTL_MS` | 空闲 session 回收，默认 30min |

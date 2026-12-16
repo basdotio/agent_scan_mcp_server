@@ -55,7 +55,7 @@ See `.env.example`. Key settings:
 |----------|---------|
 | `AGENT_SCAN_API_BASE` | **Required**, backend base URL, either form: the public gateway `https://www.agent.bas.io/agent/api` (external users), or a self-hosted backend root such as `http://localhost:8080` |
 | `AGENT_SCAN_AUTH_TOKEN` | When set, enables Bearer auth (constant-time comparison) |
-| `AGENT_SCAN_ALLOWED_ORIGINS` | Origin allowlist (comma-separated) to prevent DNS rebinding; empty = accept any (dev only) |
+| `AGENT_SCAN_ALLOWED_ORIGINS` | Allowed Origins (comma-separated) to prevent DNS rebinding; empty = accept any (dev only) |
 | `AGENT_SCAN_TRUST_PROXY` | Hop count behind a reverse proxy / ELB; **must set** or per-IP rate limiting breaks |
 | `AGENT_SCAN_RATE_LIMIT` | Per-IP requests per minute, default 60 |
 | `AGENT_SCAN_SESSION_TTL_MS` | Idle session reclamation, default 30min |

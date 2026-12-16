@@ -14,9 +14,9 @@ import { NEVER_QUALIFIES, type QualifyTime } from "./qualify.js";
 
 export interface OpenLoan {
   loanId?: string;
-  /** Principal in U. */
+  /** Principal in USDC. */
   amountU?: string;
-  /** Principal plus the full fee, in U. */
+  /** Principal plus the full fee, in USDC. */
   dueU?: string;
   /** Principal, fee and their sum in smallest units (cross-check and cap the repay quote). */
   principal?: string;
@@ -57,7 +57,7 @@ export function buildReminders(status: LoanStatus, now: number): string[] {
 }
 
 function loanLine(loan: OpenLoan, now: number): string {
-  const amounts = [loan.amountU ? `borrowed ${loan.amountU} U` : "", loan.dueU ? `due ${loan.dueU} U` : ""]
+  const amounts = [loan.amountU ? `borrowed ${loan.amountU} USDC` : "", loan.dueU ? `due ${loan.dueU} USDC` : ""]
     .filter((s) => s !== "")
     .join(", ");
   const head = loan.loanId ? `loan_id ${loan.loanId}` : "1 outstanding borrowing";
@@ -100,7 +100,7 @@ function aggregateLine(status: LoanStatus, now: number): string {
       "time, and the mark is permanent. Repay it now"
     );
   }
-  const amount = principalOutU ? ` (${count > 1 ? "total " : ""}${principalOutU} U)` : "";
+  const amount = principalOutU ? ` (${count > 1 ? "total " : ""}${principalOutU} USDC)` : "";
   if (nextDueAt === undefined) {
     return `${count} outstanding borrowing(s)${amount}; credit_record shows the due time`;
   }

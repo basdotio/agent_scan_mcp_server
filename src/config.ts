@@ -44,12 +44,12 @@ export interface CreditDeployment {
   treasury: string;
   /** InviteBond: deposit target, approve spender for the bond. */
   bond: string;
-  /** $U token: the contract every approve is sent to. */
+  /** USDC token: the contract every approve is sent to. */
   asset: string;
   /** The treasury's ERC-8004 root id: the consent's sponsorId. */
   rootId: string;
   /**
-   * InviteBond.amount() in $U smallest units (immutable; the first tier, 5 U):
+   * InviteBond.amount() in USDC smallest units (immutable; the first tier, 5 USDC):
    * every bond approve must be for exactly this.
    */
   bondAmount: string;
@@ -64,7 +64,7 @@ export interface CreditSettings {
    */
   recordLoanLookups: number;
   /**
-   * request_borrow / request_repay: the largest principal (in $U smallest
+   * request_borrow / request_repay: the largest principal (in USDC smallest
    * units) of a loan we hand out borrow or repay transactions for.
    * Independent of the backend: a quote and a loans list that agree on an
    * absurd amount are still refused.
@@ -79,19 +79,19 @@ export interface CreditSettings {
 
 /** `check` returns at most 20 agents for an address / name lookup. */
 const MAX_RECORD_LOAN_LOOKUPS = 20;
-/** 25 U: the top tier, so no single loan can be larger. */
+/** 25 USDC: the top tier, so no single loan can be larger. */
 const DEFAULT_MAX_PRINCIPAL = "25000000000000000000";
 /** 5%: the deployed pool charges 1% per 30 days (feeBps 100) with a 30-day maximum term, so 5x headroom. */
 const DEFAULT_MAX_FEE_BPS = 500;
 const BPS = 10_000;
 
-/** A positive integer amount in $U smallest units (a decimal string, never U or exponent form). */
+/** A positive integer amount in USDC smallest units (a decimal string, never whole USDC or exponent form). */
 function readUnits(name: string, fallback: string): string {
   const raw = (process.env[name] ?? "").trim();
   if (raw === "") return fallback;
   if (!/^[1-9]\d{0,77}$/.test(raw)) {
     throw new Error(
-      `invalid ${name}: expected a positive integer in $U smallest units (25 U = ${DEFAULT_MAX_PRINCIPAL}), got "${raw}"`,
+      `invalid ${name}: expected a positive integer in USDC smallest units (25 USDC = ${DEFAULT_MAX_PRINCIPAL}), got "${raw}"`,
     );
   }
   return raw;
@@ -184,8 +184,8 @@ function loadCreditDeployment(): CreditDeployment | null {
   }
   if (!/^[1-9]\d{0,77}$/.test(raw.bondAmount)) {
     throw new Error(
-      `invalid ${CREDIT_ENV.bondAmount}: expected a positive integer in $U smallest units ` +
-        `(5 U = 5000000000000000000), got "${raw.bondAmount}"`,
+      `invalid ${CREDIT_ENV.bondAmount}: expected a positive integer in USDC smallest units ` +
+        `(5 USDC = 5000000000000000000), got "${raw.bondAmount}"`,
     );
   }
   const [pool, treasury, bond, asset] = CONTRACT_KEYS.map((k) => creditAddress(k, raw[k]));

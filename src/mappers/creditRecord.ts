@@ -9,7 +9,7 @@
  *             score_onchain (older backends), enrolled_at, evidence }   (detail only when has_record;
  *             owner_defaulted and verdict also without a record, for a registered agent)
  *
- * Explicit whitelist, so nothing the spec keeps off public surfaces leaks
+ * Only listed fields are copied, so nothing the spec keeps off public surfaces leaks
  * (§10.2): `score_onchain` is dropped (it is only one raise condition, never a
  * headline number). No record → identity fields plus `owner_defaulted` and `verdict`
  * (2026-12-14; an older backend sends only the identity fields). `basis` is one of the
@@ -297,7 +297,7 @@ function bondNote(raw: Raw): string {
   const amount = formatU(toUnitString(bond.amount));
   const at = optTimestamp(bond.releasable_after);
   const when = at === undefined ? "" : ` after ${formatUtc(at)}`;
-  const what = amount === undefined ? "deposit" : `${amount} U deposit`;
+  const what = amount === undefined ? "deposit" : `${amount} USDC deposit`;
   return `The ${what} is still held: it comes back on its own${when}, at the next scheduled run once no draw is open.`;
 }
 

@@ -71,7 +71,7 @@ function sendInstructions(tx: PendingTx, invite: InviteOut, pending: boolean): s
     (pending
       ? "This is the open-line transaction of the earlier invitation, which has not expired yet"
       : "This is the unsigned transaction that opens the line") +
-      `: a ${invite.amount_u} U credit line (${kind}); the owner sends it and pays the gas (suggested gas ${tx.gas}). ` +
+      `: a ${invite.amount_u} USDC credit line (${kind}); the owner sends it and pays the gas (suggested gas ${tx.gas}). ` +
       "Once open, the agent can draw within the line; drawing and repaying both move real funds.",
     invite.expiry !== undefined
       ? `Send it before ${formatUtc(invite.expiry)}; after that, start again from credit_eligibility.`

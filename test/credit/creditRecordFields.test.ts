@@ -113,7 +113,7 @@ describe("credit_record: bond", () => {
     return { rec: payload(res).records[0], text: allText(res) };
   };
 
-  it("a held deposit: status, amount in U, earliest return time, deposit transaction", async () => {
+  it("a held deposit: status, amount in USDC, earliest return time, deposit transaction", async () => {
     const { rec } = await recordWith(BOND);
     expect(rec.bond).toMatchObject({
       status: "active",
@@ -131,7 +131,7 @@ describe("credit_record: bond", () => {
 
   it("a held deposit on a closed line says when it comes back", async () => {
     const { text } = await recordWith(BOND, null);
-    expect(text).toMatch(/5 U deposit is still held/);
+    expect(text).toMatch(/5 USDC deposit is still held/);
     expect(text).toMatch(/2025-11-30 11:53 UTC/);
   });
 

@@ -21,7 +21,7 @@ import { API_BASE, DAY, FORBIDDEN_WORDS } from "./harness.js";
 import { ADDR, SEL, encodeCall, encodeFirstLine } from "./fixtures.js";
 
 describe("amount", () => {
-  it("parses U into smallest units and formats back", () => {
+  it("parses USDC amounts into smallest units and formats back", () => {
     expect(parseUAmount("5")).toBe(5_000_000_000_000_000_000n);
     expect(parseUAmount("0.5")).toBe(500_000_000_000_000_000n);
     expect(parseUAmount("25")).toBe(25_000_000_000_000_000_000n);
@@ -265,9 +265,9 @@ describe("reminders (spec §9.4)", () => {
       },
       now,
     );
-    expect(lines[0]).toBe("loan_id 1 (borrowed 5 U, due 5.02 U) is due at 2027-01-17 08:00 UTC");
+    expect(lines[0]).toBe("loan_id 1 (borrowed 5 USDC, due 5.02 USDC) is due at 2027-01-17 08:00 UTC");
     expect(lines[1]).toBe(
-      "loan_id 2 (borrowed 5 U) is past due; the grace period runs until 2027-01-17 08:00 UTC, after that anyone may mark it not repaid on time, and the mark is permanent",
+      "loan_id 2 (borrowed 5 USDC) is past due; the grace period runs until 2027-01-17 08:00 UTC, after that anyone may mark it not repaid on time, and the mark is permanent",
     );
     expect(lines[2]).toContain("grace period ended at");
     expect(lines[2]).toContain("anyone may now mark it not repaid on time");
@@ -290,7 +290,7 @@ describe("reminders (spec §9.4)", () => {
 
   it("aggregate fallback when only the summary fields are known", () => {
     expect(buildReminders({ ...base, count: 2, principalOutU: "10", nextDueAt: now + DAY }, now)).toEqual([
-      "2 outstanding borrowing(s) (total 10 U), the next one is due at 2027-01-16 08:00 UTC",
+      "2 outstanding borrowing(s) (total 10 USDC), the next one is due at 2027-01-16 08:00 UTC",
     ]);
     const overdue = buildReminders({ ...base, count: 1, principalOutU: "5", nextDueAt: now - DAY, pastDue: true }, now);
     expect(overdue[0]).toContain("is past due");

@@ -4,8 +4,8 @@ import type { RequestHandler } from "express";
  * DNS-rebinding / cross-origin guard.
  *
  * SDK 1.12.1 has no built-in `allowedHosts`/`enableDnsRebindingProtection`,
- * so we enforce an Origin allowlist at the express layer. When the allowlist
- * is empty (dev), any Origin is accepted; requests without an Origin header
+ * so we check the Origin against the allowed origins at the express layer. When
+ * that list is empty (dev), any Origin is accepted; requests without an Origin header
  * (server-to-server, curl) are always allowed since they aren't browser CSRF.
  */
 export function originGuard(allowedOrigins: string[]): RequestHandler {

@@ -71,7 +71,7 @@ describe("request_borrow", () => {
     const text = allText(res);
     expect(text).toContain(ADDR.recipient); // owner must see where the money goes
     expect(text).toContain("the full fee is charged even if repaid early");
-    expect(text).toContain("5.023333333333333333 U is due");
+    expect(text).toContain("5.023333333333333333 USDC is due");
     expect(text).toContain("counts as a qualifying repayment");
     expect(text).toContain("not repaid on time");
     expect(text).toContain("with a gas limit of 1000000");
@@ -143,7 +143,7 @@ describe("request_borrow", () => {
       [ROUTE.borrow]: () => borrowQuote(),
       [ROUTE.loans]: () => loansPage([loanItem()]),
     });
-    expect(lastBlock(await borrow(client))).toContain(`loan_id ${LOAN} (borrowed 5 U, due 5.023333333333333333 U) is due at`);
+    expect(lastBlock(await borrow(client))).toContain(`loan_id ${LOAN} (borrowed 5 USDC, due 5.023333333333333333 USDC) is due at`);
   });
 
   describe("refuses a quote that does not match the request", () => {
@@ -256,7 +256,7 @@ describe("request_borrow", () => {
     });
 
     it("the fee cap follows AGENT_SCAN_CREDIT_MAX_FEE_BPS", async () => {
-      // the default quote: 5 U for 14 days, fee 0.02333... U = 0.4667% of the amount
+      // the default quote: 5 USDC for 14 days, fee 0.02333... USDC = 0.4667% of the amount
       const quote = { [ROUTE.borrow]: () => borrowQuote(), [ROUTE.loans]: () => noLoans() };
       const at = async (maxFeeBps: number) => borrow((await connect(quote, { maxFeeBps })).client);
       const over = await at(46);
@@ -265,18 +265,18 @@ describe("request_borrow", () => {
       expect(isError(await at(47))).toBe(false);
     });
 
-    it("amount: at most 25 U by default, refused before calling the backend", async () => {
+    it("amount: at most 25 USDC by default, refused before calling the backend", async () => {
       expect(isError((await run("25", 25n * U, U / 4n)).res)).toBe(false);
       const { res, calls } = await run("25.000000000000000001", 25n * U + 1n, 0n);
       expect(isError(res)).toBe(true);
-      expect(allText(res)).toContain("25 U");
+      expect(allText(res)).toContain("25 USDC");
       expect(calls).toHaveLength(0);
     });
 
     it("the amount cap follows AGENT_SCAN_CREDIT_MAX_PRINCIPAL", async () => {
       const { res, calls } = await run("5", 5n * U, U / 100n, { maxPrincipal: (4n * U).toString() });
       expect(isError(res)).toBe(true);
-      expect(allText(res)).toContain("4 U");
+      expect(allText(res)).toContain("4 USDC");
       expect(calls).toHaveLength(0);
     });
   });

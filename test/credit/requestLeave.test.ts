@@ -33,12 +33,12 @@ describe("request_leave", () => {
     expect(out.bond).toMatchObject({ depositor: ADDR.owner, amount: U5, amount_u: "5" });
     expect(out.transaction).toEqual(poolTx(leaveData()));
     const text = allText(res);
-    expect(text).toContain("the whole 5 U BAS Credit line goes back to the treasury");
+    expect(text).toContain("the whole 5 USDC BAS Credit line goes back to the treasury");
     expect(text).toContain("the repayment record stays");
     expect(text).toContain("credit_eligibility");
     expect(text).toContain("cannot be undone");
     expect(text).toContain(`owner ${ADDR.owner} or the delegate ${DELEGATE}`);
-    expect(text).toContain("The 5 U bond");
+    expect(text).toContain("The 5 USDC bond");
     expect(text).toContain("returns it automatically");
     expect(text).toContain("Suggested gas: 600000");
     expect(text).toContain("baw contract-call preview --binanceChainId 56");
@@ -69,7 +69,7 @@ describe("request_leave", () => {
     expect(out.bond).toBeUndefined();
     const text = allText(res);
     expect(text).toContain("another sponsor");
-    expect(text).not.toContain("The 5 U bond");
+    expect(text).not.toContain("The 5 USDC bond");
   });
 
   it("refuses an answer that does not match the request, the pinned pool or the pinned treasury id", async () => {
