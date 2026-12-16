@@ -79,8 +79,8 @@
 
 - 按 `agent_id` 查询时，回包的 `agent_id` 必须等于请求，否则不返回。
 - 按 `address` / `name` 查询最多 20 个 agent；只为前 `AGENT_SCAN_CREDIT_RECORD_LOAN_LOOKUPS`（默认 5）个有在借的 agent 拉 `loans`，其余只给 `check` 的汇总，并在 `loans_detail_note` 与提醒里说明（一次调用最多 1 + N 个后端请求，原来最多 21 个）。
-- `line.basis` 走白名单（`bond`、`agent_id`、`agent_id_work`、`returning`），其他值连同 `basis_label` 一起丢弃；`name` 与回显的 `query` 去掉控制字符、格式字符（双向覆盖、零宽字符）、换行，合并空白，最长 100 个字符，清洗后为空则为 `null`。
-- `bond`（2026-12-08 起，后端 `check` 的同名字段）：该 agent 最近一笔押金，从没缴过为 `null`。`status` 走白名单（`active` / `released` / `slashed`），另给 `status_label`（`held` / `returned` / `forfeited`）；`amount_usd` 必须等于 `amount` 换算的值，否则整次调用报错；`depositor`、`deposit_tx`、`close_tx` 格式不对时丢弃该字段；未知状态或结构不对时整个 `bond` 丢弃，不猜。`releasable_after` 只在 `active` 时有值。额度已关闭而押金仍在押时，`status_notes` 说明何时自动退回；押金被没收时也说明。
+- `line.basis` 只认这四个值（`bond`、`agent_id`、`agent_id_work`、`returning`），其他值连同 `basis_label` 一起丢弃；`name` 与回显的 `query` 去掉控制字符、格式字符（双向覆盖、零宽字符）、换行，合并空白，最长 100 个字符，清洗后为空则为 `null`。
+- `bond`（2026-12-08 起，后端 `check` 的同名字段）：该 agent 最近一笔押金，从没缴过为 `null`。`status` 只认这三个值（`active` / `released` / `slashed`），另给 `status_label`（`held` / `returned` / `forfeited`）；`amount_usd` 必须等于 `amount` 换算的值，否则整次调用报错；`depositor`、`deposit_tx`、`close_tx` 格式不对时丢弃该字段；未知状态或结构不对时整个 `bond` 丢弃，不猜。`releasable_after` 只在 `active` 时有值。额度已关闭而押金仍在押时，`status_notes` 说明何时自动退回；押金被没收时也说明。
 - `raise_progress.blocked_by_budget`、`budget_resets_at`（2026-12-08 起，后端 `check` 的同名字段，紧跟 `blocked_by_late`）：金库本周期剩余的提额预算（`treasury.raiseRoom()`）不够这次提额（25 U 减当前额度）时为 `true`，后端定时任务也会等预算重置，此时其他字段全满足也不会提额；够为 `false`；后端读不到链为 `null`（未知，两头都不说）。`budget_resets_at` 只在 `true` 时有值：下个周期最早开始的 unix 秒，届时预算回满；其余情况为 `null`。两个字段始终输出：旧后端不发、`blocked_by_budget` 不是布尔值时为 `null`；`budget_resets_at` 不是合法时间戳，或 `blocked_by_budget` 不是 `true` 时为 `null`。`true` 时 `status_notes` 加一句（英文，按 `formatUtc` 格式写重置时间，没有时间就不写 "until …"），说明这是全网的提额预算、与该 agent 无关、还款照样计入；`blocked_by_late` 为 `true` 时已不可能再提额，不加这句。`false` / `null` 不加。 另一句（2026-12-08 起）：提额条件全满足（`qualified_needed` 为 0，`seconds_needed` 为 0；后端没给 `seconds_needed` 时看 `days_needed`）、`blocked_by_budget` 为 `false`、额度在且未冻结、agent 与 owner 都没有未按时归还时，`status_notes` 说明"条件已满足，后端定时任务（约每 30 分钟）会发出提额"，免得刚还完第三笔的 owner 以为卡住了；预算未知（`null`）时不说。
 - `raise_progress.record_threshold_met`（2026-12-14 起，后端 `check` 的同名字段）：链上还款记录是否达到金库的提额门槛（只给是/否，不给数字），`true` / `false`，读不到或旧后端为 `null`，总是输出。为 `false` 时 `status_notes` 加一句"链上还款记录还没到提额门槛"；"等下一轮定时任务提额"那句只在它为 `true`（或旧后端没有这个字段）时才给。
 - `verdict`（2026-12-14 起，每条记录，包括无记录的）：后端对记录里已有事实的一词结论，按优先级取第一个成立的：`not_repaid_on_time` > `owner_not_repaid_on_time` > `past_due` > `no_record` > `no_repayments_yet` > `repaid_with_late` > `repaid_on_time`；不在这几个值里的丢弃。
@@ -92,7 +92,7 @@
 - `credit_record` 不输出 `score_onchain`；无记录时返回 `agent_id`、`agent_uid`、`name`、`exists`、`has_record: false`，已注册的 agent 另带 `owner_defaulted` 和 `verdict`（后端 2026-12-14 起在无记录时也给这两项；旧后端不给，就不输出），没有其他记录字段。`exists: false` 时另附 `status_notes` 说明该编号未注册；`owner_defaulted: true` 时另附与有记录时同一句说明（owner 地址有未按时归还，名下所有 agent 都不能借），此时 `verdict` 为 `owner_not_repaid_on_time`。
 - `credit_eligibility` / `request_line` 只输出每项检查的 `{id, status}`（`pass` / `fail` / `skipped`），丢弃其他任何原始数据。后端 `notes`（固定英文句子）原样附上，按数据对待。
 - `request_borrow` 不透出后端英文 `advice`，改用报价里的结构化字段生成英文建议。
-- 所有映射都是白名单：后端多给的字段不会透出。
+- 所有映射只复制列出的字段：后端多给的字段不会透出。
 
 ## 到期与逾期提醒（§9.4）
 

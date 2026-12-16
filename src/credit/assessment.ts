@@ -4,7 +4,7 @@
  * rejections alike):
  *   { agent_id, status, reason?, tier{basis, amount, amount_usd, bonded} | null,
  *     checks[{id, status}], next_step, retry_at?, notes[] }
- * plus `invite{…tier, expiry}` on line. Whitelists only: pass / fail /
+ * plus `invite{…tier, expiry}` on line. Only listed fields pass: pass / fail /
  * skipped per check and the next step, never raw data (spec §10.2, BT-11).
  */
 import { formatU, optDecimal, toUnitString } from "./amount.js";
@@ -78,7 +78,7 @@ export function optBasis(v: unknown): string | undefined {
 }
 
 /**
- * `tier` / `invite` → whitelisted fields; undefined for null or a non-object.
+ * `tier` / `invite` → only the listed fields; undefined for null or a non-object.
  * `amount_usd` must describe `reference` (the amount the transaction actually
  * uses) or, without one, the tier's own `amount`; it is refused when it
  * disagrees and dropped when there is nothing to check it against.
