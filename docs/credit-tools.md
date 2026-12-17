@@ -26,14 +26,14 @@
 | `AGENT_SCAN_CREDIT_POOL` | CreditPool 代理：`borrow` / `repay` / `setDelegate` / `leave` 的目标、还款 approve 的 spender、同意书的 `verifyingContract` | 无 |
 | `AGENT_SCAN_CREDIT_TREASURY` | TreasurySponsor 代理：`firstLine` 的目标 | 无 |
 | `AGENT_SCAN_CREDIT_BOND` | InviteBond：`deposit` 的目标、押金 approve 的 spender | 无 |
-| `AGENT_SCAN_CREDIT_ASSET` | USDC：每笔 `approve` 都必须发往它 | 无 |
+| `AGENT_SCAN_CREDIT_ASSET` | USDC：每笔 `approve` 都必须发往它。链 `56` 时必须是 BSC 主网 USDC `0x8AC76a51cc950d9822D68b83fE1Ad97B32Cd580d`（大小写不限），链 `97` 时不能是它，否则启动失败 | 无 |
 | `AGENT_SCAN_CREDIT_ROOT_ID` | 金库的 ERC-8004 root 编号：同意书的 `sponsorId`；`request_leave` 用它核对 `bas_line` | 无 |
 | `AGENT_SCAN_CREDIT_BOND_AMOUNT` | 押金金额，USDC 最小单位的十进制整数（InviteBond 的 `amount()`，不可变，等于首档 5 USDC = `5000000000000000000`）：押金 `approve` 的金额必须正好是它 | 无 |
 | `AGENT_SCAN_CREDIT_RECORD_LOAN_LOOKUPS` | `credit_record` 每次最多为几个有在借的 agent 拉 `loans`（`0..20`） | `5` |
 | `AGENT_SCAN_CREDIT_MAX_PRINCIPAL` | `request_borrow`（借款额）与 `request_repay`（在借列表里的本金）共用：单笔本金上限，USDC 最小单位整数 | `25000000000000000000`（25 USDC，最高档） |
 | `AGENT_SCAN_CREDIT_MAX_FEE_BPS` | `request_borrow`（calldata 的 `maxFee`）与 `request_repay`（在借列表里的费用）共用：费用上限，占本金的基点（`0..10000`） | `500`（5%；部署参数是每 30 天 1%、期限最长 30 天） |
 
-- 七个部署变量（链 ID、四个合约地址、root、押金金额）**全设或全不设**。全不设：服务照常启动（7 个查询工具不受影响），7 个信用工具对任何调用都返回 "BAS Credit tools are not configured …" 的错误，不请求后端、不返回任何交易或同意书（fail closed），启动日志告警。只设了一部分、链 ID 不是 56/97、地址不是非零 20 字节、混合大小写但 EIP-55 校验和不对、四个合约地址有重复、root 编号不是正整数、押金金额不是正的最小单位整数（`5.0`、`5e18` 都不行）：启动直接失败并指出是哪个变量。
+- 七个部署变量（链 ID、四个合约地址、root、押金金额）**全设或全不设**。全不设：服务照常启动（7 个查询工具不受影响），7 个信用工具对任何调用都返回 "BAS Credit tools are not configured …" 的错误，不请求后端、不返回任何交易或同意书（fail closed），启动日志告警。只设了一部分、链 ID 不是 56/97、地址不是非零 20 字节、混合大小写但 EIP-55 校验和不对、四个合约地址有重复、链 56 的资产不是 BSC USDC 或链 97 的资产是 BSC USDC、root 编号不是正整数、押金金额不是正的最小单位整数（`5.0`、`5e18` 都不行）：启动直接失败并指出是哪个变量。
 - 地址统一按小写比较。EIP-712 的 `name` / `version` 用合约常量：资金池 `"BAS Credit"` / `"1"`（同意书的域）；金库 `"BAS Credit Treasury"` / `"1"` 只用于后端签的邀请，owner 不签，本服务不涉及。
 - 本地联调（`e2e-local`，链 97）把 `state/deployment.env` 里的 `POOL`、`TREASURY`、`BOND`、`ASSET`、`ROOT_ID` 对应设上，押金金额填 `5000000000000000000`。
 
@@ -90,7 +90,7 @@
 
 - 面向 owner 的文案（`message`、`instructions`、`status_notes`、提醒、错误说明）**一律英文**（2026-12-05 起，spec §10.3），与工具描述一致，由 agent 按用户的语言转述。用词：额度 "credit line"、还款记录 "repayment record"、未按期归还 "not repaid on time"；不出现 "loan"、"lending"、"yield"、"credit score"、"default"（`loan_id`、`defaultable_at` 等技术字段名除外）。`test/credit/safety.test.ts` 检查 `src/` 注释以外没有中文字符，各工具测试用 `FORBIDDEN_WORDS`（按词边界的英文禁用词）检查返回文本。
 - `credit_record` 不输出 `score_onchain`；无记录时返回 `agent_id`、`agent_uid`、`name`、`exists`、`has_record: false`，已注册的 agent 另带 `owner_defaulted` 和 `verdict`（后端 2026-12-14 起在无记录时也给这两项；旧后端不给，就不输出），没有其他记录字段。`exists: false` 时另附 `status_notes` 说明该编号未注册；`owner_defaulted: true` 时另附与有记录时同一句说明（owner 地址有未按时归还，名下所有 agent 都不能借），此时 `verdict` 为 `owner_not_repaid_on_time`。
-- `credit_eligibility` / `request_line` 只输出每项检查的 `{id, status}`（`pass` / `fail` / `skipped`），丢弃其他任何原始数据。后端 `notes`（固定英文句子）原样附上，按数据对待。
+- `credit_eligibility` / `request_line` 只输出每项检查的 `{id, status}`（`pass` / `fail` / `skipped`），丢弃其他任何原始数据；检查编号只认后端的四组 `C-`、`N-`、`A-`、`W-` 加数字（如 `C-14`、`W-4`），其他编号整项丢弃。后端 `notes`（固定英文句子）按数据对待，与名称同样清洗（去掉控制字符和格式字符，含双向覆盖、零宽字符，换行与连续空白并成一个空格），清洗后为空的丢弃，最多 8 条、每条最多 400 字符。
 - `request_borrow` 不透出后端英文 `advice`，改用报价里的结构化字段生成英文建议。
 - 所有映射只复制列出的字段：后端多给的字段不会透出。
 

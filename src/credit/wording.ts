@@ -31,10 +31,11 @@ export const HOSTED_NOTICE =
  * Binance's baw docs (binance-skills-hub, binance-agentic-wallet/external-sign.md): `--from` is
  * required, and `--gasLimit` caps the gas; the credit calls need the transaction's own `gas`
  * (the pool reserves ~300k before calling the treasury, which a wallet estimate can miss).
- * `baw wallet chains` in those docs does not list the BSC testnet.
+ * `baw wallet chains` in those docs does not list the BSC testnet, so only a chain-97 hint says so.
  */
 export const bawTxHint = (chainId: string): string =>
-  `Binance Agentic Wallet: first check with \`baw wallet chains --json\` that chain ${chainId} is supported (the chains in Binance's docs do not include BSC testnet 97). ` +
+  `Binance Agentic Wallet: first check with \`baw wallet chains --json\` that chain ${chainId} is supported` +
+  `${chainId === "97" ? " (the chains in Binance's docs do not include BSC testnet 97)" : ""}. ` +
   `Preview each transaction with \`baw contract-call preview --binanceChainId ${chainId} --from <Agentic Wallet address> --to <to> --value 0 --inputData <data> --gasLimit <gas> --json\`, ` +
   `taking to, data and gas from the unsigned transaction above; always pass --gasLimit (the wallet's own estimate can fall short and the call reverts). ` +
   `After the owner confirms, run \`baw contract-call execute --requestId <requestId> --json\`.`;

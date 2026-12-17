@@ -12,6 +12,9 @@ const CREDIT_ENV = {
   AGENT_SCAN_CREDIT_BOND_AMOUNT: "5000000000000000000",
 };
 
+/** USDC on BSC mainnet (18 decimals). */
+const BSC_USDC = "0x8AC76a51cc950d9822D68b83fE1Ad97B32Cd580d";
+
 function env(vars: Record<string, string | undefined>): void {
   vi.stubEnv("AGENT_SCAN_API_BASE", "http://backend.test");
   const optional = ["AGENT_SCAN_CREDIT_RECORD_LOAN_LOOKUPS", "AGENT_SCAN_CREDIT_MAX_PRINCIPAL", "AGENT_SCAN_CREDIT_MAX_FEE_BPS", "HOST"];
@@ -66,6 +69,22 @@ describe("loadConfig: BAS Credit deployment", () => {
     expect(() => loadConfig()).toThrow(/missing AGENT_SCAN_CREDIT_BOND_AMOUNT/);
     env({ AGENT_SCAN_CREDIT_BOND_AMOUNT: "5000000000000000000" });
     expect(() => loadConfig()).toThrow(/incomplete/);
+  });
+
+  it("chain 56: the asset must be BSC USDC (any letter case), anything else fails fast naming it", () => {
+    for (const asset of [BSC_USDC, BSC_USDC.toLowerCase(), BSC_USDC.toUpperCase().replace("0X", "0x")]) {
+      env({ ...CREDIT_ENV, AGENT_SCAN_CREDIT_CHAIN_ID: "56", AGENT_SCAN_CREDIT_ASSET: asset });
+      expect(loadConfig().credit.deployment).toMatchObject({ chainId: "56", asset: BSC_USDC.toLowerCase() });
+    }
+    env({ ...CREDIT_ENV, AGENT_SCAN_CREDIT_CHAIN_ID: "56" });
+    expect(() => loadConfig()).toThrow(/invalid AGENT_SCAN_CREDIT_ASSET.*chain 56.*0x8AC76a51cc950d9822D68b83fE1Ad97B32Cd580d/);
+  });
+
+  it("chain 97: BSC mainnet USDC is refused as the asset (testnet uses its own token)", () => {
+    for (const asset of [BSC_USDC, BSC_USDC.toLowerCase()]) {
+      env({ ...CREDIT_ENV, AGENT_SCAN_CREDIT_CHAIN_ID: "97", AGENT_SCAN_CREDIT_ASSET: asset });
+      expect(() => loadConfig(), asset).toThrow(/invalid AGENT_SCAN_CREDIT_ASSET.*chain 97/);
+    }
   });
 
   it("partly set → fails fast naming what is missing", () => {

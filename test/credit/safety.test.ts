@@ -9,7 +9,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { connect, isError, nowSec, FORBIDDEN_WORDS } from "./harness.js";
-import { BAW_EIP712_MESSAGE } from "../../src/credit/wording.js";
+import { BAW_EIP712_MESSAGE, bawTxHint } from "../../src/credit/wording.js";
 import {
   AGENT,
   ADDR,
@@ -129,6 +129,21 @@ describe("backend routes", () => {
       const extra = name === "request_repay" ? ["GET /agent/credit/check"] : [];
       expect(calls.map((c) => `${c.method} ${c.path}`), name).toEqual([route, "GET /agent/credit/loans", ...extra]);
     }
+  });
+});
+
+describe("Agentic Wallet hint (spec §9.5)", () => {
+  it("mainnet 56: names chain 56 and says nothing about the testnet", () => {
+    const hint = bawTxHint("56");
+    expect(hint).toContain("baw wallet chains --json");
+    expect(hint).toContain("--binanceChainId 56");
+    expect(hint).not.toMatch(/testnet|\b97\b/i);
+  });
+
+  it("testnet 97: warns that Binance's chain list does not include BSC testnet 97", () => {
+    const hint = bawTxHint("97");
+    expect(hint).toContain("--binanceChainId 97");
+    expect(hint).toContain("the chains in Binance's docs do not include BSC testnet 97");
   });
 });
 
