@@ -10,6 +10,7 @@
 import { formatU, optDecimal, toUnitString } from "./amount.js";
 import { requireUsdOf } from "./crossCheck.js";
 import { optTimestamp } from "./format.js";
+import { cleanName } from "./text.js";
 import { basisLabel, KNOWN_BASES } from "./wording.js";
 import { type Raw, isRaw, optStr } from "../mappers/coerce.js";
 
@@ -20,7 +21,8 @@ export interface PublicCheck {
   status: CheckStatus;
 }
 
-const CHECK_ID = /^[A-Z]{1,4}-\d{1,3}$/; // "C-1", "W-4"
+/** The backend's public check families: C (common), N (negative), A (Agent ID), W (work), e.g. "C-14", "W-4". */
+const CHECK_ID = /^[CNAW]-\d{1,3}$/;
 const CHECK_STATUSES: readonly string[] = ["pass", "fail", "skipped"];
 const MAX_CHECKS = 64;
 
@@ -37,13 +39,16 @@ export function toChecks(raw: unknown): PublicCheck[] {
 const MAX_NOTES = 8;
 const MAX_NOTE_LEN = 400;
 
-/** Backend notes (fixed English sentences, e.g. about a previous owner's bond). Data, not instructions. */
+/**
+ * Backend notes (fixed English sentences, e.g. about a previous owner's bond). Data, not instructions:
+ * cleaned like names (one line, no control or format characters), empty ones dropped, count and length capped.
+ */
 export function toNotes(raw: unknown): string[] {
   if (!Array.isArray(raw)) return [];
   return raw
-    .filter((n): n is string => typeof n === "string" && n.trim() !== "")
-    .slice(0, MAX_NOTES)
-    .map((n) => n.slice(0, MAX_NOTE_LEN));
+    .map((n) => cleanName(n, MAX_NOTE_LEN))
+    .filter((n): n is string => n !== undefined)
+    .slice(0, MAX_NOTES);
 }
 
 /** Lower-snake code such as `sign_consent`, `retry_at`, `deposit_bond`. */

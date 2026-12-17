@@ -147,6 +147,21 @@ type CreditKey = keyof typeof CREDIT_ENV;
 const CREDIT_KEYS = Object.keys(CREDIT_ENV) as CreditKey[];
 const CONTRACT_KEYS = ["pool", "treasury", "bond", "asset"] as const;
 const CREDIT_CHAIN_IDS: readonly string[] = ["56", "97"];
+/** USDC on BSC mainnet (18 decimals): the only asset chain 56 accepts, and never the asset on testnet 97. */
+const BSC_USDC = "0x8AC76a51cc950d9822D68b83fE1Ad97B32Cd580d";
+
+/** Chain 56 must use BSC USDC; testnet 97 must not (a testnet deployment pointing at real USDC is a mistake). */
+function checkAssetForChain(chainId: string, asset: string): void {
+  const isUsdc = asset === BSC_USDC.toLowerCase();
+  if (chainId === "56" && !isUsdc) {
+    throw new Error(`invalid ${CREDIT_ENV.asset}: on chain 56 (BSC) the asset must be USDC ${BSC_USDC}, got "${asset}"`);
+  }
+  if (chainId === "97" && isUsdc) {
+    throw new Error(
+      `invalid ${CREDIT_ENV.asset}: chain 97 (BSC testnet) cannot use BSC mainnet USDC ${BSC_USDC}; set the testnet token`,
+    );
+  }
+}
 
 function creditAddress(key: CreditKey, raw: string): string {
   if (!/^0x[0-9a-fA-F]{40}$/.test(raw) || /^0x0{40}$/.test(raw)) {
@@ -192,6 +207,7 @@ function loadCreditDeployment(): CreditDeployment | null {
   if (new Set([pool, treasury, bond, asset]).size !== CONTRACT_KEYS.length) {
     throw new Error(`invalid BAS Credit config: ${CONTRACT_KEYS.map((k) => CREDIT_ENV[k]).join(", ")} must all differ`);
   }
+  checkAssetForChain(raw.chainId, asset);
   return {
     chainId: raw.chainId as CreditDeployment["chainId"],
     pool,

@@ -79,6 +79,7 @@ describe("request_borrow", () => {
       "baw contract-call preview --binanceChainId 56 --from <Agentic Wallet address> --to <to> --value 0 --inputData <data> --gasLimit <gas>",
     );
     expect(text).toContain("baw wallet chains --json");
+    expect(text).not.toMatch(/testnet/i); // the deployment is on chain 56
     for (const w of FORBIDDEN_WORDS) expect(text).not.toMatch(w);
   });
 
