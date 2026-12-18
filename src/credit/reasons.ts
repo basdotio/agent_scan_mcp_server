@@ -10,7 +10,7 @@
 import { formatUtc } from "./format.js";
 
 export interface ReasonExtras {
-  /** `retry_at` (EPOCH_FULL, TRUST_FULL, LINE_OPENED_THIS_EPOCH): start of the next period. */
+  /** `retry_at` (EPOCH_FULL, LINE_OPENED_THIS_EPOCH): start of the next period. */
   retryAt?: number;
   /**
    * The transactions the reason refers to are attached to this result:
@@ -46,8 +46,6 @@ const MESSAGES: Record<string, (x: ReasonExtras) => string> = {
   POOL_PAUSED: () => "BAS Credit is paused for now; try again later. Repaying is not affected by the pause.",
   TREASURY_FULL: () => "No more credit lines can be opened right now; try again later.",
   EPOCH_FULL: (x) => `New credit lines for this period are used up. ${nextPeriod(x)}`,
-  TRUST_FULL: (x) =>
-    `Bond-free credit lines for this period are used up. You can use the bond lane instead, or apply in the next period. ${nextPeriod(x)}`,
   BLOCKED: () => "This agent or its owner cannot apply for a credit line at this time.",
   BAD_CONSENT: () =>
     "The consent does not match or has expired. Call credit_eligibility again for a new consent and have the owner sign it again.",
