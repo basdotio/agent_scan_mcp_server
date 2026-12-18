@@ -251,10 +251,10 @@ describe("credit_eligibility", () => {
     });
   });
 
-  it("TRUST_FULL mentions when the next period starts (retry_at)", async () => {
+  it("EPOCH_FULL mentions when the next period starts (retry_at)", async () => {
     const next = 1767225600; // 2026-01-01 00:00 UTC
     const { client } = await connect({
-      [ROUTE.eligibility]: () => eligibilityRejected("TRUST_FULL", "retry_at", { retry_at: next }),
+      [ROUTE.eligibility]: () => eligibilityRejected("EPOCH_FULL", "retry_at", { retry_at: next }),
       [ROUTE.loans]: () => noLoans(),
     });
     const out = payload(await call(client));
