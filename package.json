@@ -1,7 +1,7 @@
 {
   "name": "agent-scan-mcp",
   "version": "0.1.0",
-  "description": "Agent Scan MCP Server — read-only query tools over the ERC-8004 agent backend",
+  "description": "Agent Scan MCP Server — query tools over the ERC-8004 agent backend, plus BAS Credit tools that return unsigned transactions for the owner to sign and send",
   "type": "module",
   "engines": {
     "node": ">=20.12"

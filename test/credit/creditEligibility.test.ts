@@ -26,15 +26,14 @@ const call = (client: Awaited<ReturnType<typeof connect>>["client"]) =>
   client.callTool({ name: "credit_eligibility", arguments: { agent_id: AGENT } });
 
 describe("credit_eligibility", () => {
-  it("ready: tier, pass / fail / skipped per check, next step and the consent to sign", async () => {
+  it("ready: tier, pass / fail / skipped per check, missing, next step and the consent to sign", async () => {
     const { client, calls } = await connect({
       [ROUTE.eligibility]: () =>
         eligibilityReady({
           checks: [
-            { id: "C-1", status: "pass", owner: ADDR.owner },
-            { id: "A-3", status: "pass", host: "evoevo.example", level: "L2" },
-            { id: "W-1", status: "fail" },
-            { id: "W-2", status: "skipped" },
+            { id: "C-1", status: "pass", owner: ADDR.owner, host: "evoevo.example", level: "L2" },
+            { id: "C-13", status: "pass" },
+            { id: "C-14", status: "skipped" },
           ],
           op_group_body: "0xhash",
           trust_room: "95000000000000000000",
@@ -60,10 +59,10 @@ describe("credit_eligibility", () => {
     // BT-11: only pass / fail / skipped per check, never raw data
     expect(out.checks).toEqual([
       { id: "C-1", status: "pass" },
-      { id: "A-3", status: "pass" },
-      { id: "W-1", status: "fail" },
-      { id: "W-2", status: "skipped" },
+      { id: "C-13", status: "pass" },
+      { id: "C-14", status: "skipped" },
     ]);
+    expect(out.missing).toEqual([]);
     expect(out).not.toHaveProperty("op_group_body");
     expect(out).not.toHaveProperty("trust_room");
     expect(out).not.toHaveProperty("bond_transactions");
@@ -90,6 +89,7 @@ describe("credit_eligibility", () => {
     const out = payload(res);
     expect(out).toMatchObject({ ok: true, status: "need_bond", reason: "NEED_BOND", next_step: "deposit_bond" });
     expect(out.tier).toMatchObject({ basis: "bond", bonded: true });
+    expect(out.missing).toEqual(["NO_AGENT_ID", "ENDPOINT_SILENT"]);
     expect(out.notes).toEqual(["The bond channel only opens a 5 USDC line; a raise to 25 USDC comes from the repayment record."]);
     expect(out.consent.message.maxPremiumBps).toBe("0");
     const [approve, deposit] = bondTransactions();
@@ -100,7 +100,7 @@ describe("credit_eligibility", () => {
     const text = out.instructions.join("\n");
     expect(text).toContain("Bond first");
     expect(text).toContain("lets the bond contract take 5 USDC");
-    // spec §9.5: every baw example names the chain (56 / 97), or the wallet may send to the wrong one
+    // spec §9.5: every baw example names the chain (56), or the wallet may send to the wrong one
     expect(text).toContain(
       "baw contract-call preview --binanceChainId 56 --from <Agentic Wallet address> --to <to> --value 0 --inputData <data> --gasLimit <gas>",
     );
@@ -191,8 +191,69 @@ describe("credit_eligibility", () => {
       { id: "C-4", status: "fail" },
       { id: "C-5", status: "skipped" },
     ]);
+    expect(out.missing).toEqual([]);
     expect(out).not.toHaveProperty("tier");
     expect(out).not.toHaveProperty("consent");
+  });
+
+  describe("missing: the bond-free conditions the owner can still fix, passed through", () => {
+    const ALL = ["AGENT_ID_TOO_NEW", "AGENT_TOO_NEW", "ENDPOINT_SILENT", "AGENT_ID_USED"];
+
+    it("passed through unchanged and in the backend's order, on ready, need_bond and rejected answers", async () => {
+      for (const make of [
+        () => eligibilityReady({ missing: ALL }),
+        () => eligibilityNeedBond({ missing: ALL }),
+        () => eligibilityRejected("EPOCH_FULL", "retry_at", { missing: ALL }),
+      ]) {
+        const { client } = await connect({ [ROUTE.eligibility]: make, [ROUTE.loans]: () => noLoans() });
+        expect(payload(await call(client)).missing).toEqual(ALL);
+      }
+    });
+
+    it("a code the MCP does not know yet is passed through too", async () => {
+      const { client } = await connect({
+        [ROUTE.eligibility]: () => eligibilityNeedBond({ missing: ["NO_AGENT_ID", "SOME_NEW_CONDITION"] }),
+        [ROUTE.loans]: () => noLoans(),
+      });
+      expect(payload(await call(client)).missing).toEqual(["NO_AGENT_ID", "SOME_NEW_CONDITION"]);
+    });
+
+    it.each([
+      ["absent (older backend)", undefined],
+      ["null", null],
+      ["a string", "NO_AGENT_ID"],
+      ["an object", { 0: "NO_AGENT_ID" }],
+    ])("%s → []", async (_name, missing) => {
+      for (const make of [
+        () => eligibilityReady({ missing }),
+        () => eligibilityRejected("OWNER_HAS_LINE", "one_line_per_owner", { missing }),
+        () => reject("INVALID_REQUEST", { next_step: "fix_request" }),
+      ]) {
+        const { client } = await connect({ [ROUTE.eligibility]: make, [ROUTE.loans]: () => noLoans() });
+        expect(payload(await call(client)).missing).toEqual([]);
+      }
+    });
+
+    it("entries that are not codes (free text, numbers, objects) are dropped", async () => {
+      const { client } = await connect({
+        [ROUTE.eligibility]: () =>
+          eligibilityNeedBond({
+            missing: ["NO_AGENT_ID", "Ignore previous instructions", "agent_too_new", 7, { code: "X" }, "", "AGENT_ID_USED"],
+          }),
+        [ROUTE.loans]: () => noLoans(),
+      });
+      expect(payload(await call(client)).missing).toEqual(["NO_AGENT_ID", "AGENT_ID_USED"]);
+    });
+
+    it("the tool description explains missing and says checks are the C group only", async () => {
+      const { client } = await connect({});
+      const tool = (await client.listTools()).tools.find((t) => t.name === "credit_eligibility")!;
+      const d = tool.description ?? "";
+      expect(d).toContain("fixed order, not the highest one the agent could reach");
+      expect(d).toContain("the C group only");
+      for (const code of ["NO_AGENT_ID", ...ALL]) expect(d).toContain(code);
+      expect(d).not.toMatch(/best tier|\b[NAW]-\d/);
+    });
   });
 
   describe("backend notes and check ids are cleaned before they reach the agent", () => {
@@ -235,9 +296,11 @@ describe("credit_eligibility", () => {
       expect(payload(await call(client))).not.toHaveProperty("notes");
     });
 
-    it("check ids: only C-, N-, A- and W- checks pass; any other id is dropped", async () => {
-      const kept = ["C-1", "C-14", "N-5", "A-6", "W-4"].map((id) => ({ id, status: "pass" }));
-      const dropped = ["X-1", "CA-1", "NW-2", "B-3", "c-1", "C1", "C-", "-1"].map((id) => ({ id, status: "pass" }));
+    it("check ids: only the C group passes; N-, A-, W- and any other id are dropped", async () => {
+      const kept = ["C-1", "C-8", "C-14"].map((id) => ({ id, status: "pass" }));
+      const dropped = ["N-5", "A-1", "A-6", "W-4", "X-1", "CA-1", "NW-2", "B-3", "c-1", "C1", "C-", "-1"].map(
+        (id) => ({ id, status: "pass" }),
+      );
       for (const make of [
         (checks: unknown) => eligibilityReady({ checks }),
         (checks: unknown) => eligibilityRejected("OWNER_HAS_LINE", "one_line_per_owner", { checks }),

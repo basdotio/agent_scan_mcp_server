@@ -79,7 +79,6 @@ describe("request_borrow", () => {
       "baw contract-call preview --binanceChainId 56 --from <Agentic Wallet address> --to <to> --value 0 --inputData <data> --gasLimit <gas>",
     );
     expect(text).toContain("baw wallet chains --json");
-    expect(text).not.toMatch(/testnet/i); // the deployment is on chain 56
     for (const w of FORBIDDEN_WORDS) expect(text).not.toMatch(w);
   });
 
@@ -93,6 +92,7 @@ describe("request_borrow", () => {
     const out = payload(res);
     expect(out).toMatchObject({ ok: false, reason: "INSUFFICIENT_CAPACITY", next_step: "fix_request" });
     expect(out.message).toContain("what can be drawn now");
+    expect(out).not.toHaveProperty("missing"); // only eligibility and line answers carry it
   });
 
   it.each([
@@ -282,8 +282,8 @@ describe("request_borrow", () => {
     });
   });
 
-  it("refuses a borrow gas limit below 900,000 (HookStarved below ~875,244) (L5)", async () => {
-    for (const [gas, refused] of [[899_999, true], [875_244, true], [900_000, false]] as const) {
+  it("refuses a borrow gas limit below 900,000 (HookStarved below ~869,070) (L5)", async () => {
+    for (const [gas, refused] of [[899_999, true], [869_070, true], [900_000, false]] as const) {
       const { client } = await connect({
         [ROUTE.borrow]: () => borrowQuote({ transaction: tx(ADDR.pool, borrowData(), gas) }),
         [ROUTE.loans]: () => noLoans(),

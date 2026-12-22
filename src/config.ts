@@ -14,6 +14,10 @@ export interface Config {
   apiBase: string;
   authToken: string | null;
   rateLimitPerMin: number;
+  /**
+   * AGENT_SCAN_TIMEOUT: backend request timeout in ms. Eligibility and line
+   * wait at least ASSESSMENT_TIMEOUT_MS (backend/client.ts `timeoutFor`).
+   */
   timeoutMs: number;
   port: number;
   /**
@@ -36,8 +40,8 @@ export interface Config {
  * Addresses are lower-case; ids are decimal strings.
  */
 export interface CreditDeployment {
-  /** BSC mainnet "56" or testnet "97" (credit spec §12.3). */
-  chainId: "56" | "97";
+  /** Always BSC mainnet: BAS Credit runs on chain 56 only. */
+  chainId: typeof BSC_CHAIN_ID;
   /** CreditPool proxy: borrow / repay target, approve spender for repay, consent verifyingContract. */
   pool: string;
   /** TreasurySponsor proxy: firstLine target. */
@@ -133,8 +137,16 @@ function readList(name: string): string[] {
     .filter((s) => s !== "");
 }
 
+/** BAS Credit runs on BSC mainnet only: every transaction and consent is pinned to this chain. */
+export const BSC_CHAIN_ID = "56";
+
+/**
+ * No longer needed, since the chain is fixed. Older configs may still set it: 56 is
+ * accepted and ignored, anything else fails startup rather than being silently ignored.
+ */
+const LEGACY_CHAIN_ID_ENV = "AGENT_SCAN_CREDIT_CHAIN_ID";
+
 const CREDIT_ENV = {
-  chainId: "AGENT_SCAN_CREDIT_CHAIN_ID",
   pool: "AGENT_SCAN_CREDIT_POOL",
   treasury: "AGENT_SCAN_CREDIT_TREASURY",
   bond: "AGENT_SCAN_CREDIT_BOND",
@@ -146,19 +158,21 @@ const CREDIT_ENV = {
 type CreditKey = keyof typeof CREDIT_ENV;
 const CREDIT_KEYS = Object.keys(CREDIT_ENV) as CreditKey[];
 const CONTRACT_KEYS = ["pool", "treasury", "bond", "asset"] as const;
-const CREDIT_CHAIN_IDS: readonly string[] = ["56", "97"];
-/** USDC on BSC mainnet (18 decimals): the only asset chain 56 accepts, and never the asset on testnet 97. */
+/** USDC on BSC mainnet (18 decimals): the only asset BAS Credit uses. */
 const BSC_USDC = "0x8AC76a51cc950d9822D68b83fE1Ad97B32Cd580d";
 
-/** Chain 56 must use BSC USDC; testnet 97 must not (a testnet deployment pointing at real USDC is a mistake). */
-function checkAssetForChain(chainId: string, asset: string): void {
-  const isUsdc = asset === BSC_USDC.toLowerCase();
-  if (chainId === "56" && !isUsdc) {
-    throw new Error(`invalid ${CREDIT_ENV.asset}: on chain 56 (BSC) the asset must be USDC ${BSC_USDC}, got "${asset}"`);
+function checkAssetIsUsdc(asset: string): void {
+  if (asset !== BSC_USDC.toLowerCase()) {
+    throw new Error(`invalid ${CREDIT_ENV.asset}: on BSC (chain 56) the asset must be USDC ${BSC_USDC}, got "${asset}"`);
   }
-  if (chainId === "97" && isUsdc) {
+}
+
+function checkLegacyChainId(): void {
+  const raw = (process.env[LEGACY_CHAIN_ID_ENV] ?? "").trim();
+  if (raw !== "" && raw !== BSC_CHAIN_ID) {
     throw new Error(
-      `invalid ${CREDIT_ENV.asset}: chain 97 (BSC testnet) cannot use BSC mainnet USDC ${BSC_USDC}; set the testnet token`,
+      `invalid ${LEGACY_CHAIN_ID_ENV}: BAS Credit runs on BSC mainnet (chain 56) only; ` +
+        `leave it unset (it is no longer needed) or set it to 56, got "${raw}"`,
     );
   }
 }
@@ -174,11 +188,12 @@ function creditAddress(key: CreditKey, raw: string): string {
 }
 
 /**
- * All seven AGENT_SCAN_CREDIT_* deployment settings set → the pinned
- * deployment; none set → null (credit tools refuse); some set → startup
+ * All six AGENT_SCAN_CREDIT_* deployment settings set → the pinned deployment
+ * on BSC mainnet; none set → null (credit tools refuse); some set → startup
  * error, so a half-configured deployment never silently runs.
  */
 function loadCreditDeployment(): CreditDeployment | null {
+  checkLegacyChainId();
   const raw = Object.fromEntries(
     CREDIT_KEYS.map((k) => [k, (process.env[CREDIT_ENV[k]] ?? "").trim()]),
   ) as Record<CreditKey, string>;
@@ -191,9 +206,6 @@ function loadCreditDeployment(): CreditDeployment | null {
     );
   }
 
-  if (!CREDIT_CHAIN_IDS.includes(raw.chainId)) {
-    throw new Error(`invalid ${CREDIT_ENV.chainId}: expected 56 (BSC) or 97 (BSC testnet), got "${raw.chainId}"`);
-  }
   if (!/^[1-9]\d{0,77}$/.test(raw.rootId)) {
     throw new Error(`invalid ${CREDIT_ENV.rootId}: expected a positive decimal integer, got "${raw.rootId}"`);
   }
@@ -207,9 +219,9 @@ function loadCreditDeployment(): CreditDeployment | null {
   if (new Set([pool, treasury, bond, asset]).size !== CONTRACT_KEYS.length) {
     throw new Error(`invalid BAS Credit config: ${CONTRACT_KEYS.map((k) => CREDIT_ENV[k]).join(", ")} must all differ`);
   }
-  checkAssetForChain(raw.chainId, asset);
+  checkAssetIsUsdc(asset);
   return {
-    chainId: raw.chainId as CreditDeployment["chainId"],
+    chainId: BSC_CHAIN_ID,
     pool,
     treasury,
     bond,

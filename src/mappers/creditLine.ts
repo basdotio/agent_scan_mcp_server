@@ -14,7 +14,7 @@
  * and must match the backend's.
  */
 import { formatU } from "../credit/amount.js";
-import { type InviteOut, optUintId, toChecks, toInvite, toNotes, optNextStep } from "../credit/assessment.js";
+import { type InviteOut, optUintId, toChecks, toInvite, toMissing, toNotes, optNextStep } from "../credit/assessment.js";
 import { decodeFirstLine, type FirstLineCall } from "../credit/calldata.js";
 import { requireDecoded, requireSame, requireSameAddress } from "../credit/crossCheck.js";
 import type { CreditDeployment } from "../credit/deployment.js";
@@ -96,6 +96,7 @@ export function toLineOffer(data: Raw, agentId: string, consent: ConsentMessageI
     status: "ready" as const,
     invite,
     checks: toChecks(data.checks),
+    missing: toMissing(data.missing),
     ...(nextStep ? { next_step: nextStep } : {}),
     ...(notes.length > 0 ? { notes } : {}),
     transaction,
@@ -119,7 +120,7 @@ export function toLineRejection(
 ): LineRejection {
   const pendingTx = reason === "INVITE_PENDING" && data.transaction != null;
   const bondTxs = reason === "NEED_BOND" && data.bond_transactions != null;
-  const base = rejectionPayload(reason, data, { hasTransaction: pendingTx || bondTxs });
+  const base = rejectionPayload(reason, data, { hasTransaction: pendingTx || bondTxs, assessment: true });
   if (pendingTx) {
     requireSame("agent_id", optUintId(data.agent_id), agentId);
     const { tx: transaction, call } = firstLineOf(data.transaction, agentId, consent, dep);

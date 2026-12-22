@@ -3,9 +3,12 @@
 [English](./README.md) | **中文**
 
 面向 ERC-8004 Agent 的"链上浏览器"查询能力，封装成 **MCP tools**，让其他 agent
-（Claude / Cursor / 自建 runtime）方便地查询 agent 身份、信誉、商务接单与排行榜数据。
+（Claude / Cursor / 自建 runtime）方便地查询 agent 身份、信誉、商务接单与排行榜数据，
+并帮 agent 的 owner 使用 **BAS Credit** 额度（BSC 上的 USDC）。
 
-只读、薄封装：底层调用 `erc8004` 后端 REST API，不直连数据库。
+薄封装：底层调用 `erc8004` 后端 REST API，不直连数据库。查询工具只读。BAS Credit 工具不持钥、
+不签名、不广播：只返回待签交易（to / data / value / gas）和 EIP-712 同意书，由 owner 自己核对、
+签名、用自己的钱包发出；返回前逐笔核对是否发往配置的 BSC 主网（链 56）BAS Credit 合约。
 
 ## 设计文档
 
@@ -13,10 +16,13 @@
 - `docs/02-tool-schemas-v1.md` — 接口契约（zod 输入 + TS 输出）
 - `docs/03-exec-plan-v1.md` — 执行计划 + 代码审查修复记录
 - `docs/04-deployment-and-usage.md` — 部署（Docker/反代）+ **Agent 使用指南**
+- `docs/credit-tools.md` — BAS Credit 工具：后端接口、配置、对后端返回内容的核对（中文）
 
-> 注：`docs/` 下文档均为英文。
+> 注：除 `docs/credit-tools.md` 外，`docs/` 下文档均为英文。
 
-## 工具一览（v1）
+## 工具一览
+
+### 查询工具（只读）
 
 | Tool | 作用 |
 |------|------|
@@ -27,6 +33,21 @@
 | `list_jobs` | 浏览/检索链上任务 |
 | `get_job` | 单笔任务详情 + 结算时间线 |
 | `get_leaderboard` | 排行榜 + 生态概览 |
+
+### BAS Credit 工具
+
+只有配置了 `AGENT_SCAN_CREDIT_*` 部署（见下文）才能用，否则每次调用都拒绝。返回交易的工具，
+交易一经 owner 发出就动用真实资金，agent 只应在 owner 明确同意时调用。
+
+| Tool | 作用 |
+|------|------|
+| `credit_record` | 只读。agent 的额度、还款记录、每笔在借（含 `loan_id`）、提额进度、是否有未按期归还；按 agent ID、地址或 `.ai` 名字查 |
+| `credit_eligibility` | 开额度第 1 步：状态（`ready` / `need_bond`）、档位（后端按固定顺序选档，不是挑最高档）、C 组检查、`missing`（owner 还能补上的免押金条件）、待 owner 签的 EIP-712 同意书，需要押金时附缴押金的两笔待发交易（先 approve 再 deposit） |
+| `request_line` | 第 2 步：提交 owner 签好的同意书，返回开额度的 `firstLine` 待发交易，由 owner 发出 |
+| `request_borrow` | 报价（费用、到期时间、宽限期结束、是否计入提额）和借款待发交易，由 owner 或额度代理发出 |
+| `request_repay` | 一笔在借的应还金额和两笔待发交易（先 USDC approve 再 repay），任何人都可以发 |
+| `request_delegate` | 设置或清除额度代理（可借款、可退出的热钱包）的待发交易，只有 agent 的 owner 能发 |
+| `request_leave` | 退出额度的待发交易（owner 或代理发，须没有在借），以及额度和押金之后怎么处理 |
 
 ## 快速开始
 
@@ -55,12 +76,32 @@ npm run build && npm start
 | `AGENT_SCAN_ALLOWED_ORIGINS` | 允许的 Origin 列表（逗号分隔），防 DNS rebinding；缺省接受任意（仅开发） |
 | `AGENT_SCAN_TRUST_PROXY` | 反代/ELB 后的跳数，**必设**否则 per-IP 限流失效 |
 | `AGENT_SCAN_RATE_LIMIT` | 每 IP 每分钟上限，默认 60 |
+| `AGENT_SCAN_TIMEOUT` | 后端请求超时（毫秒），默认 10000。`credit_eligibility` 和 `request_line` 至少等 60000：后端答复时可能当场让 Agent Doctor 重测 agent，最长约 45 秒 |
 | `AGENT_SCAN_SESSION_TTL_MS` | 空闲 session 回收，默认 30min |
 | `HOST` | 监听地址，默认 `127.0.0.1`（只有本机）；`0.0.0.0` / `::` 接受其他机器 |
 
 两种写法的区别在于后端路由 `/agent/<rest>` 请求到哪里：路径以 `/agent/api` 结尾的是公网网关，
 网关以 `/agent/api/<rest>` 提供后端路由，请求发往 `<base>/<rest>`；其他都当作后端根地址，请求发往
 `<base>/agent/<rest>`。末尾的 `/` 会被忽略。所有工具都按此规则。
+
+### BAS Credit 配置
+
+链固定为 BSC 主网（56）。六个部署变量全设或全不设：全不设时信用工具关闭（每次调用都拒绝，查询工具不受影响）；
+只设一部分时启动失败。地址全小写、全大写或正确的 EIP-55 校验和。
+
+| 变量 | 作用 | 默认 |
+|------|------|------|
+| `AGENT_SCAN_CREDIT_POOL` | CreditPool 代理：借款、还款、设代理、退出的目标，还款 approve 的 spender，同意书的 `verifyingContract` | 无 |
+| `AGENT_SCAN_CREDIT_TREASURY` | TreasurySponsor 代理：`firstLine` 的目标 | 无 |
+| `AGENT_SCAN_CREDIT_BOND` | InviteBond：缴押金的目标、押金 approve 的 spender | 无 |
+| `AGENT_SCAN_CREDIT_ASSET` | USDC，每笔 approve 的目标；必须是 BSC USDC `0x8AC76a51cc950d9822D68b83fE1Ad97B32Cd580d` | 无 |
+| `AGENT_SCAN_CREDIT_ROOT_ID` | 金库的 ERC-8004 root 编号：同意书的 `sponsorId` | 无 |
+| `AGENT_SCAN_CREDIT_BOND_AMOUNT` | `InviteBond.amount()`，USDC 最小单位（5 USDC = `5000000000000000000`）；押金 approve 必须正好是它 | 无 |
+| `AGENT_SCAN_CREDIT_RECORD_LOAN_LOOKUPS` | `credit_record` 每次最多为几个 agent 列出每笔在借（0–20，其余只给合计） | `5` |
+| `AGENT_SCAN_CREDIT_MAX_PRINCIPAL` | `request_borrow` / `request_repay`：本服务给出借款或还款交易的单笔本金上限，USDC 最小单位 | `25000000000000000000`（25 USDC，最高档） |
+| `AGENT_SCAN_CREDIT_MAX_FEE_BPS` | `request_borrow` / `request_repay`：费用上限，占本金的基点（0–10000） | `500`（5%） |
+
+`AGENT_SCAN_CREDIT_CHAIN_ID` 不再需要。旧配置里还设着的话只能是 `56`，其他值启动失败。
 
 ### 生产安全清单
 - [ ] 设 `AGENT_SCAN_AUTH_TOKEN`

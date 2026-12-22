@@ -74,7 +74,6 @@ describe("pending tx (creditLineTx.go Transaction)", () => {
       value: "0",
       gas: 1000000,
     });
-    expect(check({ ...good, chain_id: "97" }, "97").chain_id).toBe("97"); // BSC testnet, when configured
   });
 
   it("rejects anything that is not a plain unsigned BSC call with zero value and a gas limit", () => {
@@ -89,12 +88,15 @@ describe("pending tx (creditLineTx.go Transaction)", () => {
     expect(() => check({ ...good, gas: undefined })).toThrow();
     expect(() => check({ ...good, chain_id: undefined })).toThrow();
     expect(() => check({ ...good, chain_id: 56 })).toThrow();
-    expect(() => check({ ...good, chain_id: "1" })).toThrow();
+    expect(() => check({ ...good, chain_id: "" })).toThrow();
+    expect(() => check({ ...good, chain_id: "056" })).toThrow();
+    expect(() => check({ ...good, chain_id: "0x38" })).toThrow();
   });
 
-  it("rejects a transaction on another chain or to another contract than configured", () => {
-    expect(() => check({ ...good, chain_id: "97" })).toThrow(/configured/);
-    expect(() => check(good, "97")).toThrow(/configured/);
+  it("rejects a transaction on another chain than BSC mainnet or to another contract than configured", () => {
+    for (const chain_id of ["1", "204", "5600"]) {
+      expect(() => check({ ...good, chain_id }), chain_id).toThrow(/configured for \(or the chain ID differs\)/);
+    }
     expect(() => check({ ...good, to: ADDR.token })).toThrow(/configured/);
   });
 
@@ -104,7 +106,7 @@ describe("pending tx (creditLineTx.go Transaction)", () => {
     expect(() => toPendingTxList([], "56", targets)).toThrow();
     expect(() => toPendingTxList([good], "56", targets)).toThrow();
     expect(() => toPendingTxList("nope", "56", targets)).toThrow();
-    expect(() => toPendingTxList([good, { ...good, chain_id: "97" }], "56", targets)).toThrow();
+    expect(() => toPendingTxList([good, { ...good, chain_id: "1" }], "56", targets)).toThrow();
     expect(() => toPendingTxList([good, good], "56", [pool, { what: "approve", to: ADDR.token }])).toThrow();
   });
 });

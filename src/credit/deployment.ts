@@ -10,7 +10,7 @@ import { CreditUpstreamError } from "./errors.js";
 export type { CreditDeployment } from "../config.js";
 
 export const CREDIT_NOT_CONFIGURED =
-  "BAS Credit tools are not configured: this service has no BAS Credit chain ID and contract addresses, so for " +
+  "BAS Credit tools are not configured: this service has no BAS Credit contract addresses, so for " +
   "safety all 7 credit tools are unavailable (no backend request is made, and no transaction or consent is " +
   "returned). Ask the operator of this service to set the AGENT_SCAN_CREDIT_* environment variables.";
 
@@ -39,7 +39,7 @@ export function requireContract(field: string, got: string, want: string): void 
   }
 }
 
-/** `got` must be the configured chain id. */
+/** `got` must be the deployment's chain id (BSC mainnet, 56). */
 export function requireChain(field: string, got: string, want: string): void {
   if (got !== want) {
     throw new CreditUpstreamError(DEPLOYMENT_MISMATCH, `${field}: chain ${got}, want ${want}`);

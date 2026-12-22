@@ -28,8 +28,7 @@ services:
       AGENT_SCAN_RATE_LIMIT: ${AGENT_SCAN_RATE_LIMIT:-60}
       AGENT_SCAN_TIMEOUT: ${AGENT_SCAN_TIMEOUT:-10000}
       AGENT_SCAN_SESSION_TTL_MS: ${AGENT_SCAN_SESSION_TTL_MS:-1800000}
-      # BAS Credit deployment: all seven or none (none = credit tools refuse); see .env.example
-      AGENT_SCAN_CREDIT_CHAIN_ID: ${AGENT_SCAN_CREDIT_CHAIN_ID:-}
+      # BAS Credit deployment on BSC mainnet: all six or none (none = credit tools refuse); see .env.example
       AGENT_SCAN_CREDIT_POOL: ${AGENT_SCAN_CREDIT_POOL:-}
       AGENT_SCAN_CREDIT_TREASURY: ${AGENT_SCAN_CREDIT_TREASURY:-}
       AGENT_SCAN_CREDIT_BOND: ${AGENT_SCAN_CREDIT_BOND:-}

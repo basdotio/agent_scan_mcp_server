@@ -75,7 +75,7 @@ describe("request_leave", () => {
   it("refuses an answer that does not match the request, the pinned pool or the pinned treasury id", async () => {
     const tampered: Array<[string, () => unknown]> = [
       ["other contract", () => leaveQuote({ transaction: poolTx(leaveData(), 600000, ADDR.attacker) })],
-      ["other chain", () => leaveQuote({ transaction: poolTx(leaveData(), 600000, ADDR.pool, "97") })],
+      ["other chain", () => leaveQuote({ transaction: poolTx(leaveData(), 600000, ADDR.pool, "1") })],
       ["another agent", () => leaveQuote({}, { agentId: "999" })],
       ["not leave", () => leaveQuote({ transaction: poolTx(delegateData()) })],
       ["echoed agent differs", () => leaveQuote({ agent_id: "999" })],

@@ -56,6 +56,7 @@ describe("request_line", () => {
     const sent = firstLineTx(signed, expiry);
     expect(out.transaction).toEqual({ chain_id: "56", to: ADDR.treasury, data: sent.data, value: "0", gas: 600000 });
     expect(out.checks.map((c: { id: string }) => c.id)).toEqual(["C-9", "C-10", "C-11", "C-12"]);
+    expect(out.missing).toEqual([]);
     expect(out).not.toHaveProperty("invite_signature");
     const text = allText(res);
     expect(text).toContain("the owner sends it and pays the gas");
@@ -182,6 +183,32 @@ describe("request_line", () => {
     expect(out).not.toHaveProperty("tier");
     expect(out.bond_transactions.map((t: { gas: number }) => t.gas)).toEqual([100000, 350000]);
     expect(out.instructions.join("\n")).toContain("lets the bond contract take 5 USDC");
+  });
+
+  describe("missing (same structure as credit_eligibility) is passed through", () => {
+    it("on a NEED_BOND rejection with bond transactions, in the backend's order", async () => {
+      const missing = ["AGENT_ID_TOO_NEW", "AGENT_TOO_NEW", "ENDPOINT_SILENT"];
+      const { client } = await connect({
+        [ROUTE.line]: () => lineRejected("NEED_BOND", "deposit_bond", { bond_transactions: bondTransactions(), missing }),
+        [ROUTE.loans]: () => noLoans(),
+      });
+      expect(payload(await requestLine(client)).missing).toEqual(missing);
+    });
+
+    it("on a plain rejection and on the ready answer; [] when absent or not an array; non-codes dropped", async () => {
+      const signed = consentMessage();
+      const cases: Array<[() => unknown, string[]]> = [
+        [() => lineRejected("EPOCH_FULL", "retry_at", { missing: ["AGENT_ID_USED"] }), ["AGENT_ID_USED"]],
+        [() => lineRejected("EPOCH_FULL", "retry_at", { missing: undefined }), []],
+        [() => lineRejected("BAD_SIGNATURE", "sign_consent", { missing: "NO_AGENT_ID" }), []],
+        [() => lineReady(signed, nowSec() + 900, { missing: ["NO_AGENT_ID", "free text", 3] }), ["NO_AGENT_ID"]],
+        [() => lineReady(signed, nowSec() + 900, { missing: null }), []],
+      ];
+      for (const [answer, want] of cases) {
+        const { client } = await connect({ [ROUTE.line]: answer, [ROUTE.loans]: () => noLoans() });
+        expect(payload(await requestLine(client, signed)).missing).toEqual(want);
+      }
+    });
   });
 
   it("NEED_BOND on line: refuses an approve that is not for the configured bond amount", async () => {

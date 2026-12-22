@@ -90,10 +90,10 @@ describe("request_borrow: borrow goes to the configured pool on the configured c
     expect(text).toContain("configured");
   });
 
-  it("refuses a borrow on another chain (testnet tx while pinned to mainnet)", async () => {
+  it("refuses a borrow on another chain (an Ethereum tx while pinned to BSC)", async () => {
     await refused(
       ROUTE.borrow,
-      () => borrowQuote({ transaction: { ...tx(ADDR.pool, borrowData(), 1000000), chain_id: "97" } }),
+      () => borrowQuote({ transaction: { ...tx(ADDR.pool, borrowData(), 1000000), chain_id: "1" } }),
       borrow,
     );
   });
@@ -115,7 +115,7 @@ describe("request_repay: approve on USDC for the pool, repay on the pool", () =>
   });
 
   it("refuses repay transactions on another chain", async () => {
-    const both = repayTransactions().map((t) => ({ ...t, chain_id: "97" }));
+    const both = repayTransactions().map((t) => ({ ...t, chain_id: "1" }));
     await refused(ROUTE.repay, () => repayQuote({ transactions: both }), repay);
   });
 });
@@ -179,7 +179,7 @@ describe("request_line: firstLine goes to the configured treasury", () => {
     const expiry = nowSec() + 900;
     await refused(
       ROUTE.line,
-      () => lineReady(signed, expiry, { transaction: { ...firstLineTx(signed, expiry), chain_id: "97" } }),
+      () => lineReady(signed, expiry, { transaction: { ...firstLineTx(signed, expiry), chain_id: "1" } }),
       (c) => line(c, signed),
     );
   });
@@ -191,7 +191,7 @@ describe("consent from credit_eligibility: exactly the pool's EIP-712 domain, ty
     ["verifyingContract is not the pool", { ...typed, domain: { ...typed.domain, verifyingContract: ADDR.attacker } }],
     ["domain name", { ...typed, domain: { ...typed.domain, name: "BAS Credit Treasury" } }],
     ["domain version", { ...typed, domain: { ...typed.domain, version: "2" } }],
-    ["domain chainId (testnet while pinned to mainnet)", { ...typed, domain: { ...typed.domain, chainId: 97 } }],
+    ["domain chainId (Ethereum while pinned to BSC)", { ...typed, domain: { ...typed.domain, chainId: 1 } }],
     ["extra domain field (salt)", { ...typed, domain: { ...typed.domain, salt: `0x${"00".repeat(32)}` } }],
     ["sponsorId is not the treasury root", consentTypedData({ sponsorId: "2" })],
     [
@@ -229,7 +229,7 @@ describe("request_line: the submitted consent is checked against the deployment 
   const cases: Array<[string, unknown]> = [
     ["message sponsorId is not the root", consentMessage({ sponsorId: "2" })],
     ["typed data for another verifyingContract", { ...typed, domain: { ...typed.domain, verifyingContract: ADDR.attacker } }],
-    ["typed data for another chain", { ...typed, domain: { ...typed.domain, chainId: 97 } }],
+    ["typed data for another chain", { ...typed, domain: { ...typed.domain, chainId: 1 } }],
     ["typed data with another domain name", { ...typed, domain: { ...typed.domain, name: "Other" } }],
     [
       "typed data with altered Consent types",
