@@ -2,7 +2,7 @@
  * `qualifies_after` (loans items, tx/borrow, tx/repay): repaying after this
  * time, and by the due time, counts toward the qualified record (a raise
  * condition). Always taken from the backend, never derived from issue time,
- * since the holding period differs per network (testnet: minutes).
+ * since the holding period is the pool's setting and may change.
  *
  *   number    → counts if repaid after it and by the due time
  *   null      → never counts (term shorter than the holding period); a time

@@ -4,8 +4,8 @@
  * JSON) and, for `need_bond`, `bond_transactions` [approve, deposit].
  * `status = rejected` comes as code 1 and goes through `rejectionPayload`.
  *
- * Only for the applying agent, and only pass / fail / skipped per check plus
- * the next step (spec §10.2, BT-11): anything else is dropped.
+ * Only for the applying agent, and only pass / fail / skipped per check, the
+ * `missing` codes and the next step (spec §10.2, BT-11): anything else is dropped.
  */
 import { z } from "zod";
 import { formatU } from "../credit/amount.js";
@@ -15,6 +15,7 @@ import {
   optNextStep,
   optUintId,
   toChecks,
+  toMissing,
   toNotes,
   toTier,
 } from "../credit/assessment.js";
@@ -124,6 +125,8 @@ export interface EligibilityOut {
   reason?: string;
   tier?: TierOut;
   checks: PublicCheck[];
+  /** Bond-free conditions the owner can still fix, in the backend's order; [] when none. */
+  missing: string[];
   next_step?: string;
   notes?: string[];
   consent: ConsentTypedData | null;
@@ -154,6 +157,7 @@ export function toEligibility(data: Raw, agentId: string, dep: CreditDeployment)
     ...(status === "need_bond" ? { reason: "NEED_BOND" } : {}),
     ...(tier ? { tier } : {}),
     checks: toChecks(data.checks),
+    missing: toMissing(data.missing),
     ...(nextStep ? { next_step: nextStep } : {}),
     ...(notes.length > 0 ? { notes } : {}),
     consent,

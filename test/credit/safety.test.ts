@@ -133,17 +133,10 @@ describe("backend routes", () => {
 });
 
 describe("Agentic Wallet hint (spec §9.5)", () => {
-  it("mainnet 56: names chain 56 and says nothing about the testnet", () => {
+  it("names chain 56 in the chain check and in the preview command", () => {
     const hint = bawTxHint("56");
-    expect(hint).toContain("baw wallet chains --json");
+    expect(hint).toContain("baw wallet chains --json` that chain 56 is supported.");
     expect(hint).toContain("--binanceChainId 56");
-    expect(hint).not.toMatch(/testnet|\b97\b/i);
-  });
-
-  it("testnet 97: warns that Binance's chain list does not include BSC testnet 97", () => {
-    const hint = bawTxHint("97");
-    expect(hint).toContain("--binanceChainId 97");
-    expect(hint).toContain("the chains in Binance's docs do not include BSC testnet 97");
   });
 });
 

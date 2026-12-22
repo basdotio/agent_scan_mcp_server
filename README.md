@@ -4,10 +4,14 @@
 
 An "on-chain explorer" for ERC-8004 Agents, exposed as **MCP tools** so other agents
 (Claude / Cursor / custom runtimes) can conveniently query agent identity, reputation,
-commerce activity, and leaderboard data.
+commerce activity, and leaderboard data, and help an agent's owner use a
+**BAS Credit** line (USDC on BSC).
 
-Read-only, thin wrapper: it calls the `erc8004` backend REST API and never touches the
-database directly.
+A thin wrapper: it calls the `erc8004` backend REST API and never touches the database
+directly. The query tools are read-only. The BAS Credit tools never hold keys, sign or
+broadcast: they return unsigned transactions (to / data / value / gas) and the EIP-712
+consent for the owner to review, sign and send from their own wallet, after checking that
+each one targets the configured BAS Credit contracts on BSC mainnet (chain 56).
 
 ## Design docs
 
@@ -15,8 +19,11 @@ database directly.
 - `docs/02-tool-schemas-v1.md` — interface contract (zod input + TS output)
 - `docs/03-exec-plan-v1.md` — execution plan + code-review fix log
 - `docs/04-deployment-and-usage.md` — deployment (Docker / reverse proxy) + **Agent usage guide**
+- `docs/credit-tools.md` — BAS Credit tools: backend routes, configuration, and the checks on what the backend returns (in Chinese)
 
-## Tools (v1)
+## Tools
+
+### Query tools (read-only)
 
 | Tool | Purpose |
 |------|---------|
@@ -27,6 +34,22 @@ database directly.
 | `list_jobs` | Browse / filter on-chain jobs |
 | `get_job` | Single job detail + settlement timeline |
 | `get_leaderboard` | Leaderboard + ecosystem overview |
+
+### BAS Credit tools
+
+They work only when the `AGENT_SCAN_CREDIT_*` deployment is configured (see below);
+otherwise every call is refused. Tools that return a transaction move real funds once the
+owner sends it, so an agent should call them only with the owner's explicit agreement.
+
+| Tool | Purpose |
+|------|---------|
+| `credit_record` | Read-only. An agent's credit line, repayment record, each active borrowing with its `loan_id`, progress toward a higher line, and whether it was ever not repaid on time; look up by agent ID, address or `.ai` name |
+| `credit_eligibility` | Step 1 of opening a line: status (`ready` / `need_bond`), the tier the backend picks in a fixed order (not the highest one the agent could reach), the common checks, `missing` (what the owner can still fix for a bond-free line), the EIP-712 consent for the owner to sign, and, when a bond is needed, the unsigned bond transactions (approve, then deposit) |
+| `request_line` | Step 2: submits the consent the owner signed and returns the unsigned `firstLine` transaction that opens the line, for the owner to send |
+| `request_borrow` | A quote (fee, due date, grace end, whether it counts toward a higher line) and the unsigned borrow transaction, for the owner or the line's delegate to send |
+| `request_repay` | The amount due on one borrowing and the two unsigned transactions (USDC approve, then repay); anyone may send them |
+| `request_delegate` | The unsigned transaction that names or removes the line's delegate (a hot wallet that can draw and leave); only the agent's owner can send it |
+| `request_leave` | The unsigned transaction that leaves the line (owner or delegate, nothing outstanding), and what happens to the line and the bond |
 
 ## Quick start
 
@@ -58,6 +81,7 @@ See `.env.example`. Key settings:
 | `AGENT_SCAN_ALLOWED_ORIGINS` | Allowed Origins (comma-separated) to prevent DNS rebinding; empty = accept any (dev only) |
 | `AGENT_SCAN_TRUST_PROXY` | Hop count behind a reverse proxy / ELB; **must set** or per-IP rate limiting breaks |
 | `AGENT_SCAN_RATE_LIMIT` | Per-IP requests per minute, default 60 |
+| `AGENT_SCAN_TIMEOUT` | Backend request timeout in ms, default 10000. `credit_eligibility` and `request_line` wait at least 60000, since the backend may re-test the agent with Agent Doctor while it answers (about 45 s at most) |
 | `AGENT_SCAN_SESSION_TTL_MS` | Idle session reclamation, default 30min |
 | `HOST` | Listen address, default `127.0.0.1` (this machine only); `0.0.0.0` / `::` to accept other hosts |
 
@@ -66,6 +90,28 @@ requested: a base whose path ends with `/agent/api` is the public gateway, which
 the backend's routes as `/agent/api/<rest>`, so the request goes to `<base>/<rest>`; any
 other base is a backend root, and the request goes to `<base>/agent/<rest>`. Trailing
 slashes are ignored. This applies to every tool.
+
+### BAS Credit settings
+
+The chain is fixed to BSC mainnet (56). The six deployment settings are set all together
+or not at all: none set leaves the credit tools off (every call refused, the query tools
+unaffected); only some set fails startup. Addresses are all lower case, all upper case, or a
+correct EIP-55 checksum.
+
+| Variable | Purpose | Default |
+|----------|---------|---------|
+| `AGENT_SCAN_CREDIT_POOL` | CreditPool proxy: target of borrow, repay, set delegate and leave; spender of the repay approve; the consent's `verifyingContract` | none |
+| `AGENT_SCAN_CREDIT_TREASURY` | TreasurySponsor proxy: target of `firstLine` | none |
+| `AGENT_SCAN_CREDIT_BOND` | InviteBond: target of the bond deposit, spender of the bond approve | none |
+| `AGENT_SCAN_CREDIT_ASSET` | USDC, the target of every approve; must be BSC USDC `0x8AC76a51cc950d9822D68b83fE1Ad97B32Cd580d` | none |
+| `AGENT_SCAN_CREDIT_ROOT_ID` | The treasury's ERC-8004 root id: the consent's `sponsorId` | none |
+| `AGENT_SCAN_CREDIT_BOND_AMOUNT` | `InviteBond.amount()` in USDC smallest units (5 USDC = `5000000000000000000`); every bond approve must be for exactly this | none |
+| `AGENT_SCAN_CREDIT_RECORD_LOAN_LOOKUPS` | `credit_record`: how many agents per call get their active borrowings listed (0–20; the rest show totals only) | `5` |
+| `AGENT_SCAN_CREDIT_MAX_PRINCIPAL` | `request_borrow` / `request_repay`: the largest principal this server returns a borrow or repay transaction for, in USDC smallest units | `25000000000000000000` (25 USDC, the top tier) |
+| `AGENT_SCAN_CREDIT_MAX_FEE_BPS` | `request_borrow` / `request_repay`: the largest fee, in basis points of the principal (0–10000) | `500` (5%) |
+
+`AGENT_SCAN_CREDIT_CHAIN_ID` is no longer needed. If an older config still sets it, it
+must be `56`; any other value fails startup.
 
 ### Production security checklist
 - [ ] Set `AGENT_SCAN_AUTH_TOKEN`

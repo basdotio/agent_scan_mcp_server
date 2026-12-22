@@ -3,9 +3,10 @@
  * `PublicAssessment`, served by eligibility and line, successes and
  * rejections alike):
  *   { agent_id, status, reason?, tier{basis, amount, amount_usd, bonded} | null,
- *     checks[{id, status}], next_step, retry_at?, notes[] }
+ *     checks[{id, status}], missing[], next_step, retry_at?, notes[] }
  * plus `invite{…tier, expiry}` on line. Only listed fields pass: pass / fail /
- * skipped per check and the next step, never raw data (spec §10.2, BT-11).
+ * skipped per check, the codes in `missing` and the next step, never raw data
+ * (spec §10.2, BT-11).
  */
 import { formatU, optDecimal, toUnitString } from "./amount.js";
 import { requireUsdOf } from "./crossCheck.js";
@@ -21,8 +22,11 @@ export interface PublicCheck {
   status: CheckStatus;
 }
 
-/** The backend's public check families: C (common), N (negative), A (Agent ID), W (work), e.g. "C-14", "W-4". */
-const CHECK_ID = /^[CNAW]-\d{1,3}$/;
+/**
+ * The backend lists only its common checks, the C group ("C-1" … "C-14"; line adds C-9 … C-12).
+ * Any other id is dropped: what the owner can fix to go without a bond is in `missing`.
+ */
+const CHECK_ID = /^C-\d{1,3}$/;
 const CHECK_STATUSES: readonly string[] = ["pass", "fail", "skipped"];
 const MAX_CHECKS = 64;
 
@@ -34,6 +38,20 @@ export function toChecks(raw: unknown): PublicCheck[] {
     .filter((c) => typeof c.id === "string" && CHECK_ID.test(c.id) && CHECK_STATUSES.includes(String(c.status)))
     .slice(0, MAX_CHECKS)
     .map((c) => ({ id: c.id as string, status: c.status as CheckStatus }));
+}
+
+/** Codes in `missing` (NO_AGENT_ID, AGENT_ID_TOO_NEW, AGENT_TOO_NEW, …): SCREAMING_SNAKE like reason codes. */
+const MISSING_CODE = /^[A-Z][A-Z0-9_]{1,63}$/;
+const MAX_MISSING = 16;
+
+/**
+ * `missing` (eligibility and line, backend 2026-12-22): every condition for a bond-free line
+ * that the owner can still fix, in the backend's fixed order. Passed through unchanged; not an
+ * array (or absent, from an older backend) → []; an entry that is not a code is dropped.
+ */
+export function toMissing(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.filter((c): c is string => typeof c === "string" && MISSING_CODE.test(c)).slice(0, MAX_MISSING);
 }
 
 const MAX_NOTES = 8;

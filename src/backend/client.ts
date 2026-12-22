@@ -9,7 +9,26 @@
  */
 import { McpError, ErrorCode } from "@modelcontextprotocol/sdk/types.js";
 import type { Config, CreditSettings } from "../config.js";
+import { Endpoints } from "./endpoints.js";
 import { backendUrl } from "./url.js";
+
+/**
+ * Least time an eligibility or line request may take: the backend can have
+ * Agent Doctor re-test the agent's endpoint on the spot while it answers
+ * (about 45 s at most), far beyond the usual AGENT_SCAN_TIMEOUT.
+ */
+export const ASSESSMENT_TIMEOUT_MS = 60_000;
+
+const ASSESSMENT_PATHS: ReadonlySet<string> = new Set([Endpoints.creditEligibility, Endpoints.creditLine]);
+
+/**
+ * Request timeout for a backend route: the configured one (AGENT_SCAN_TIMEOUT),
+ * raised to at least ASSESSMENT_TIMEOUT_MS for eligibility and line, which
+ * serve credit_eligibility and request_line.
+ */
+export function timeoutFor(path: string, configuredMs: number): number {
+  return ASSESSMENT_PATHS.has(path) ? Math.max(configuredMs, ASSESSMENT_TIMEOUT_MS) : configuredMs;
+}
 
 interface Envelope {
   code: number;
@@ -99,7 +118,7 @@ export class BackendClient {
     }
 
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), this.cfg.timeoutMs);
+    const timer = setTimeout(() => controller.abort(), timeoutFor(path, this.cfg.timeoutMs));
 
     let res: Response;
     try {

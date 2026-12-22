@@ -1,7 +1,7 @@
 /** Build MCP results for the credit tools. */
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import type { Raw } from "../mappers/coerce.js";
-import { type PublicCheck, optNextStep, toChecks, toNotes } from "./assessment.js";
+import { type PublicCheck, optNextStep, toChecks, toMissing, toNotes } from "./assessment.js";
 import { optTimestamp } from "./format.js";
 import { reasonMessage } from "./reasons.js";
 import { reminderBlock } from "./reminders.js";
@@ -53,18 +53,26 @@ export interface Rejection {
   message: string;
   next_step?: string;
   checks?: PublicCheck[];
+  /** Eligibility and line only (always there): bond-free conditions the owner can still fix. */
+  missing?: string[];
   retry_at?: number;
   notes?: string[];
+}
+
+export interface RejectionExtras {
+  hasTransaction?: boolean;
+  /** An eligibility or line answer (the public assessment): `missing` is always output. */
+  assessment?: boolean;
 }
 
 /**
  * A business rejection (`code 1` + `data.reason`, credit_line_api.md
  * response envelope). Only these extras survive: next step, per-check
- * pass / fail / skipped, `retry_at` and notes. Transactions attached to a
- * rejection are handled by the line mapper only (INVITE_PENDING, NEED_BOND);
- * here they are dropped.
+ * pass / fail / skipped, `missing` (eligibility and line), `retry_at` and
+ * notes. Transactions attached to a rejection are handled by the line mapper
+ * only (INVITE_PENDING, NEED_BOND); here they are dropped.
  */
-export function rejectionPayload(reason: string, data: Raw, extras: { hasTransaction?: boolean } = {}): Rejection {
+export function rejectionPayload(reason: string, data: Raw, extras: RejectionExtras = {}): Rejection {
   const retryAt = optTimestamp(data.retry_at);
   const nextStep = optNextStep(data.next_step);
   const checks = toChecks(data.checks);
@@ -75,6 +83,7 @@ export function rejectionPayload(reason: string, data: Raw, extras: { hasTransac
     message: reasonMessage(reason, { retryAt, hasTransaction: extras.hasTransaction }),
     ...(nextStep ? { next_step: nextStep } : {}),
     ...(checks.length > 0 ? { checks } : {}),
+    ...(extras.assessment ? { missing: toMissing(data.missing) } : {}),
     ...(retryAt !== undefined ? { retry_at: retryAt } : {}),
     ...(notes.length > 0 ? { notes } : {}),
   };

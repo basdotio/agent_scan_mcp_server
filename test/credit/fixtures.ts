@@ -175,11 +175,12 @@ export const consentTypedData = (overrides: Partial<ConsentMsg> = {}) => ({
   message: consentMessage(overrides),
 });
 
+/** The backend lists only the C group (2026-12-22); what the owner can fix is in `missing`. */
 const eligibilityChecks = [
   { id: "C-1", status: "pass" },
   { id: "C-2", status: "pass" },
-  { id: "W-1", status: "fail" },
-  { id: "W-2", status: "skipped" },
+  { id: "C-13", status: "pass" },
+  { id: "C-14", status: "pass" },
 ];
 
 const agentIdTier = { basis: "agent_id", amount: U5, amount_usd: "5", bonded: false };
@@ -190,6 +191,7 @@ export const eligibilityReady = (overrides: Record<string, unknown> = {}) =>
     status: "ready",
     tier: agentIdTier,
     checks: eligibilityChecks,
+    missing: [],
     next_step: "sign_consent",
     notes: [],
     consent: consentTypedData(),
@@ -203,6 +205,7 @@ export const eligibilityNeedBond = (overrides: Record<string, unknown> = {}) =>
     reason: "NEED_BOND",
     tier: { basis: "bond", amount: U5, amount_usd: "5", bonded: true },
     checks: eligibilityChecks,
+    missing: ["NO_AGENT_ID", "ENDPOINT_SILENT"],
     next_step: "deposit_bond",
     notes: ["The bond channel only opens a 5 USDC line; a raise to 25 USDC comes from the repayment record."],
     consent: consentTypedData(),
@@ -223,6 +226,7 @@ export const eligibilityRejected = (reason: string, nextStep: string, overrides:
       { id: "C-4", status: "fail" },
       { id: "C-5", status: "skipped" },
     ],
+    missing: [],
     next_step: nextStep,
     notes: [],
     ...overrides,
@@ -249,6 +253,7 @@ export const lineReady = (consent: ConsentMsg, expiry: number, overrides: Record
     status: "ready",
     tier: agentIdTier,
     checks: lineChecks,
+    missing: [],
     next_step: "send_transaction",
     notes: [],
     invite: { ...agentIdTier, expiry },
@@ -266,6 +271,7 @@ export const lineRejected = (reason: string, nextStep: string, overrides: Record
     agent_id: AGENT,
     status: "rejected",
     checks: lineChecks,
+    missing: [],
     next_step: nextStep,
     notes: [],
     ...overrides,

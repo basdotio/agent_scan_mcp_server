@@ -4,8 +4,8 @@
  * description}` with `chain_id` a decimal string, `value` always "0" and `gas`
  * a suggested limit (number). We only ever pass these through for the owner to
  * review and send — never sign or broadcast them — but refuse anything
- * malformed, on another chain than the configured one, sent to another
- * contract than the configured one, or that would transfer BNB.
+ * malformed, on another chain than BSC mainnet (the deployment's chain), sent
+ * to another contract than the configured one, or that would transfer BNB.
  *
  * `description` is backend free text and is dropped; the tools describe each
  * transaction themselves.
@@ -13,9 +13,6 @@
 import { z } from "zod";
 import { requireChain, requireContract } from "./deployment.js";
 import { CreditUpstreamError, UPSTREAM_TX_REFUSED, issuePaths } from "./errors.js";
-
-/** BAS Credit lives on BSC only: mainnet 56, testnet 97 (credit spec §12.3). */
-export const CREDIT_CHAIN_IDS = ["56", "97"] as const;
 
 export interface PendingTx {
   chain_id: string;
@@ -29,18 +26,19 @@ export interface PendingTx {
 const MAX_GAS = 10_000_000;
 
 /**
- * Gas limits measured on a BSC mainnet fork (credit_line_api.md gas table,
- * spec §9.3 CT-24b). Below these the pool reverts after the owner paid gas:
- * borrow with `HookStarved` (lowest working limit 875,244); a repay that ends
- * a frozen line or settles a marked agent's last loan notifies the treasury
- * hook (lowest working limit 727,620).
+ * Gas limits measured on a BSC mainnet fork with USDC (the contracts'
+ * test/fork/ForkGasLimits.t.sol, 2026-12-16; credit_line_api.md gas table).
+ * Below these the pool reverts after the owner paid gas: borrow with
+ * `HookStarved` (uses 532,877, lowest working limit 869,070); a repay that
+ * ends a frozen line or settles a marked agent's last loan notifies the
+ * treasury hook (lowest working limit 720,448).
  */
 export const MIN_BORROW_GAS = 900_000;
 export const MIN_RELEASE_REPAY_GAS = 750_000;
 /**
- * BSC testnet estimates (credit_line_api.md gas table): setDelegate 95,640 to set a first
- * delegate; leave 411,236, since it notifies the sponsor's hook (a 400,000 limit reverts
- * with `HookStarved`).
+ * Estimates, not yet measured on a mainnet fork (credit_line_api.md gas table): setDelegate
+ * 95,640 to set a first delegate; leave 411,236, since it notifies the sponsor's hook (a
+ * 400,000 limit reverts with `HookStarved`).
  */
 export const MIN_DELEGATE_GAS = 100_000;
 export const MIN_LEAVE_GAS = 450_000;
@@ -61,7 +59,8 @@ const MAX_DATA_HEX = 2 + 2 * 16_384;
 const ZERO_ADDRESS = /^0x0{40}$/;
 
 const RawTx = z.object({
-  chain_id: z.enum(CREDIT_CHAIN_IDS),
+  // Any decimal chain id parses; requireChain then refuses all but the deployment's (BSC mainnet).
+  chain_id: z.string().regex(/^[1-9]\d{0,19}$/),
   to: z
     .string()
     .regex(/^0x[0-9a-fA-F]{40}$/)

@@ -86,7 +86,7 @@ describe("request_delegate", () => {
   it("refuses an answer that does not match the request or the pinned pool", async () => {
     const tampered: Array<[string, () => unknown]> = [
       ["other contract", () => delegateQuote({ transaction: { chain_id: "56", to: ADDR.attacker, data: delegateData(), value: "0", gas: 150000 } })],
-      ["other chain", () => delegateQuote({ transaction: { chain_id: "97", to: ADDR.pool, data: delegateData(), value: "0", gas: 150000 } })],
+      ["other chain", () => delegateQuote({ transaction: { chain_id: "1", to: ADDR.pool, data: delegateData(), value: "0", gas: 150000 } })],
       ["calldata names another delegate", () => delegateQuote({}, { delegate: ADDR.attacker })],
       ["calldata for another agent", () => delegateQuote({}, { agentId: "999" })],
       ["not setDelegate", () => delegateQuote({ transaction: { chain_id: "56", to: ADDR.pool, data: leaveData(), value: "0", gas: 150000 } })],
