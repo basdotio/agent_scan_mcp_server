@@ -5,18 +5,17 @@ import { AgentId } from "../schemas.js";
 import { agentReminders } from "../credit/agentReminders.js";
 import { requireDeployment } from "../credit/deployment.js";
 import { rejectionPayload, withReminders } from "../credit/result.js";
-import { describe, MISSING_HELP } from "../credit/wording.js";
+import { BOND_HELP, describe } from "../credit/wording.js";
 import { asRaw } from "../mappers/coerce.js";
 import { toEligibility } from "../mappers/creditEligibility.js";
 
 const inputShape = { agent_id: AgentId };
 
 const DESCRIPTION = describe(
-  "Step 1 of opening a BAS Credit line for an ERC-8004 agent on BSC. The backend picks the tier in a fixed order, " +
-    "not the highest one the agent could reach, and returns: status (ready / need_bond), tier and amount, " +
+  "Step 1 of opening a BAS Credit line for an ERC-8004 agent on BSC. Returns: status (need_bond / ready), tier and amount, " +
     "pass / fail / skipped for each common check (the C group only), missing, the next step, the EIP-712 consent " +
-    "the owner must sign, and, when a bond is required, the two unsigned bond transactions (approve, then deposit). " +
-    `${MISSING_HELP} ` +
+    "the owner must sign, and, with need_bond, the two unsigned bond transactions (approve, then deposit). " +
+    `${BOND_HELP} ` +
     "The call can take up to about a minute while the backend re-tests the agent. " +
     "Then the owner signs the consent and you call request_line.",
   true,

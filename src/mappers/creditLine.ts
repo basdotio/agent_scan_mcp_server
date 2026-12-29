@@ -66,7 +66,7 @@ function inviteOf(call: FirstLineCall, raw: unknown): InviteOut {
 }
 
 function sendInstructions(tx: PendingTx, invite: InviteOut, pending: boolean): string[] {
-  const kind = invite.bonded ? "bond lane" : "bond-free";
+  const kind = invite.bonded ? "with a bond" : "without a bond";
   return [
     (pending
       ? "This is the open-line transaction of the earlier invitation, which has not expired yet"

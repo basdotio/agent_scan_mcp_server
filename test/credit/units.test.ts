@@ -17,7 +17,7 @@ import { KNOWN_REASONS, reasonMessage } from "../../src/credit/reasons.js";
 import { buildReminders, type LoanStatus } from "../../src/credit/reminders.js";
 import { optTimestamp } from "../../src/credit/format.js";
 import { BackendClient } from "../../src/backend/client.js";
-import { API_BASE, DAY, FORBIDDEN_WORDS } from "./harness.js";
+import { API_BASE, DAY, FORBIDDEN_WORDS, OFFERS_NO_BOND } from "./harness.js";
 import { ADDR, SEL, encodeCall, encodeFirstLine } from "./fixtures.js";
 
 describe("amount", () => {
@@ -327,6 +327,13 @@ describe("reason codes (credit_line_api.md table)", () => {
 
   it("has a dedicated message for exactly the backend's codes", () => {
     expect([...KNOWN_REASONS].sort()).toEqual([...BACKEND_CODES].sort());
+  });
+
+  it("no message offers a line without a bond", () => {
+    for (const code of BACKEND_CODES) {
+      const text = reasonMessage(code, { hasTransaction: true }) + reasonMessage(code);
+      expect(text, code).not.toMatch(OFFERS_NO_BOND);
+    }
   });
 
   it("messages avoid the wording §10.3 rules out", () => {

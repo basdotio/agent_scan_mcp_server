@@ -41,10 +41,15 @@ They work only when the `AGENT_SCAN_CREDIT_*` deployment is configured (see belo
 otherwise every call is refused. Tools that return a transaction move real funds once the
 owner sends it, so an agent should call them only with the owner's explicit agreement.
 
+Every line needs a 5 USDC bond and starts at 5 USDC; the repayment record can raise it to
+25 USDC. A line opened again also starts at 5 USDC with a bond, for the same owner too. The
+bond goes back to whoever deposited it once the line has ended, nothing is outstanding and
+4 days have passed since the deposit; it is forfeited if a draw is marked not repaid on time.
+
 | Tool | Purpose |
 |------|---------|
 | `credit_record` | Read-only. An agent's credit line, repayment record, each active borrowing with its `loan_id`, progress toward a higher line, and whether it was ever not repaid on time; look up by agent ID, address or `.ai` name |
-| `credit_eligibility` | Step 1 of opening a line: status (`ready` / `need_bond`), the tier the backend picks in a fixed order (not the highest one the agent could reach), the common checks, `missing` (what the owner can still fix for a bond-free line), the EIP-712 consent for the owner to sign, and, when a bond is needed, the unsigned bond transactions (approve, then deposit) |
+| `credit_eligibility` | Step 1 of opening a line: status (`need_bond`, the normal first answer, or `ready` once the bond is in place), the tier, the common checks, `missing` (normally `[]`; go by the status), the EIP-712 consent for the owner to sign, and, with `need_bond`, the unsigned bond transactions (approve, then deposit) |
 | `request_line` | Step 2: submits the consent the owner signed and returns the unsigned `firstLine` transaction that opens the line, for the owner to send |
 | `request_borrow` | A quote (fee, due date, grace end, whether it counts toward a higher line) and the unsigned borrow transaction, for the owner or the line's delegate to send |
 | `request_repay` | The amount due on one borrowing and the two unsigned transactions (USDC approve, then repay); anyone may send them |

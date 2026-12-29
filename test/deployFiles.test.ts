@@ -36,6 +36,17 @@ describe(".env.example", () => {
   });
 });
 
+describe("credit docs", () => {
+  it.each([
+    ["README.md", "Every line needs a 5 USDC bond"],
+    ["README.zh-CN.md", "每条额度都要缴 5 USDC 押金"],
+    ["docs/credit-tools.md", "每条额度都要缴 5 USDC 押金"],
+  ])("%s says every line needs a bond and offers none without", (file, rule) => {
+    expect(read(file)).toContain(rule);
+    expect(read(file)).not.toMatch(/bond-free|免押|无押金/i);
+  });
+});
+
 describe("Node version", () => {
   it("the image and package.json satisfy every installed production dependency", () => {
     const { packages } = JSON.parse(read("package-lock.json")) as {

@@ -53,7 +53,7 @@ export interface Rejection {
   message: string;
   next_step?: string;
   checks?: PublicCheck[];
-  /** Eligibility and line only (always there): bond-free conditions the owner can still fix. */
+  /** Eligibility and line only (always there): the backend's codes, normally []. */
   missing?: string[];
   retry_at?: number;
   notes?: string[];

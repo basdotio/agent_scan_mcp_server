@@ -8,7 +8,7 @@ import { describe, it, expect, afterEach, vi } from "vitest";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { connect, isError, nowSec, FORBIDDEN_WORDS } from "./harness.js";
+import { connect, isError, nowSec, FORBIDDEN_WORDS, OFFERS_NO_BOND } from "./harness.js";
 import { BAW_EIP712_MESSAGE, bawTxHint } from "../../src/credit/wording.js";
 import {
   AGENT,
@@ -80,6 +80,10 @@ describe("credit tool registration", () => {
       for (const w of FORBIDDEN_WORDS) expect(d).not.toMatch(w);
       expect(d).not.toMatch(/\bloans?\b|lending|yield|credit score|\bdefault/i);
     }
+  });
+
+  it("no description offers a line without a bond", async () => {
+    for (const { name, description } of await listTools()) expect(description, name).not.toMatch(OFFERS_NO_BOND);
   });
 
   it("no tool input can carry a key: inputs are exactly the documented fields", async () => {

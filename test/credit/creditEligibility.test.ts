@@ -61,7 +61,7 @@ describe("credit_eligibility", () => {
     expect(out).toMatchObject({ ok: true, agent_id: AGENT, status: "ready", next_step: "sign_consent" });
     expect(out.tier).toEqual({
       basis: "agent_id",
-      basis_label: "Agent ID (bond-free)",
+      basis_label: "Agent ID",
       amount: U5,
       amount_u: "5",
       amount_usd: "5",
@@ -176,7 +176,7 @@ describe("credit_eligibility", () => {
       [ROUTE.eligibility]: () => eligibilityReady({ tier: { basis: "agent_id", amount_usd: "5", bonded: false } }),
       [ROUTE.loans]: () => noLoans(),
     });
-    expect(payload(await call(client)).tier).toEqual({ basis: "agent_id", basis_label: "Agent ID (bond-free)", bonded: false });
+    expect(payload(await call(client)).tier).toEqual({ basis: "agent_id", basis_label: "Agent ID", bonded: false });
   });
 
   it("need_bond without a tier: the bond transactions are still checked against the configured amount", async () => {
@@ -207,7 +207,7 @@ describe("credit_eligibility", () => {
     expect(out).not.toHaveProperty("consent");
   });
 
-  describe("missing: the bond-free conditions the owner can still fix, passed through", () => {
+  describe("missing: the backend's codes, passed through", () => {
     const ALL = ["AGENT_ID_TOO_NEW", "AGENT_TOO_NEW", "ENDPOINT_SILENT", "AGENT_ID_USED"];
 
     it("passed through unchanged and in the backend's order, on ready, need_bond and rejected answers", async () => {
@@ -256,13 +256,15 @@ describe("credit_eligibility", () => {
       expect(payload(await call(client)).missing).toEqual(["NO_AGENT_ID", "AGENT_ID_USED"]);
     });
 
-    it("the tool description explains missing and says checks are the C group only", async () => {
+    it("the tool description says every line needs a bond, and checks are the C group only", async () => {
       const { client } = await connect({});
       const tool = (await client.listTools()).tools.find((t) => t.name === "credit_eligibility")!;
       const d = tool.description ?? "";
-      expect(d).toContain("fixed order, not the highest one the agent could reach");
+      expect(d).toContain("Every line needs a 5 USDC bond and starts at 5 USDC");
+      expect(d).toContain("need_bond is the normal first answer");
       expect(d).toContain("the C group only");
-      for (const code of ["NO_AGENT_ID", ...ALL]) expect(d).toContain(code);
+      expect(d).toContain("missing is an array, normally []: go by status");
+      for (const code of ["NO_AGENT_ID", ...ALL]) expect(d).not.toContain(code);
       expect(d).not.toMatch(/best tier|\b[NAW]-\d/);
     });
   });

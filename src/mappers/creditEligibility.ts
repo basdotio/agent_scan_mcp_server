@@ -125,7 +125,7 @@ export interface EligibilityOut {
   reason?: string;
   tier?: TierOut;
   checks: PublicCheck[];
-  /** Bond-free conditions the owner can still fix, in the backend's order; [] when none. */
+  /** The backend's codes in its own order, normally []; go by `status`. */
   missing: string[];
   next_step?: string;
   notes?: string[];
