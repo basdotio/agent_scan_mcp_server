@@ -41,6 +41,8 @@ function isUint64(s: string): boolean {
   return /^(?:0|[1-9]\d{0,19})$/.test(s) && BigInt(s) <= MAX_UINT64;
 }
 
+const JOB_ID_ERROR = "expected a job id as a decimal string, exactly as list_jobs returns it";
+
 /**
  * A commerce job's number (uint64). Many are above 2^53, where a JSON number
  * would already be a different id by the time it got here: take those as a
@@ -49,10 +51,10 @@ function isUint64(s: string): boolean {
 export const JobId = z
   .union(
     [
-      z.string().trim().refine(isUint64),
-      z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
+      z.string().trim().refine(isUint64, JOB_ID_ERROR),
+      z.number(JOB_ID_ERROR).int(JOB_ID_ERROR).nonnegative(JOB_ID_ERROR).max(Number.MAX_SAFE_INTEGER, JOB_ID_ERROR),
     ],
-    { error: "expected a job id as a decimal string, exactly as list_jobs returns it" },
+    { error: JOB_ID_ERROR },
   )
   .transform((v) => String(v))
   .describe("Job id as a decimal string, exactly as list_jobs returns it (ids can exceed what a JSON number holds)");

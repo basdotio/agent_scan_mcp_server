@@ -51,7 +51,7 @@ describe("credit_record", () => {
     // only listed fields are copied: no score number, no internal grouping data
     expect(rec).not.toHaveProperty("score_onchain");
     expect(rec).not.toHaveProperty("op_group_host");
-    expect(allText(res)).not.toMatch(/score|113|leak\.example/);
+    expect(allText(res)).not.toMatch(/score|\b113\b|leak\.example/);
 
     const tail = lastBlock(res);
     expect(tail).toContain(`loan_id ${LOAN} (borrowed 5 USDC, due 5.023333333333333333 USDC) is due at`);

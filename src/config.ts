@@ -234,10 +234,13 @@ function loadCreditDeployment(): CreditDeployment | null {
   };
 }
 
+/** As HOSTNAME, plus underscores: proxies often pass on the name of an upstream or container (mcp_backend). */
+const HOST_HEADER_NAME = /^(?=.{1,253}$)[A-Za-z0-9_](?:[A-Za-z0-9_-]*[A-Za-z0-9_])?(?:\.[A-Za-z0-9_](?:[A-Za-z0-9_-]*[A-Za-z0-9_])?)*$/;
+
 /** AGENT_SCAN_ALLOWED_HOSTS: host names or IP addresses, without scheme, port or path. */
 function readAllowedHosts(): string[] {
   const hosts = readList("AGENT_SCAN_ALLOWED_HOSTS").map((h) => h.toLowerCase());
-  const bad = hosts.find((h) => !HOSTNAME.test(h) && isIP(h.replace(/^\[(.*)\]$/, "$1")) === 0);
+  const bad = hosts.find((h) => !HOST_HEADER_NAME.test(h) && isIP(h.replace(/^\[(.*)\]$/, "$1")) === 0);
   if (bad !== undefined) {
     throw new Error(
       `invalid AGENT_SCAN_ALLOWED_HOSTS: expected host names without scheme or port (mcp.example.com), got "${bad}"`,
@@ -255,16 +258,22 @@ function readFlag(name: string): boolean {
 }
 
 /**
- * AGENT_SCAN_AUTH_TOKEN. Listening on anything but this machine without one is
- * refused, unless AGENT_SCAN_ALLOW_UNAUTHENTICATED says it is meant.
+ * AGENT_SCAN_AUTH_TOKEN. Without one, a server others can reach is refused, unless
+ * AGENT_SCAN_ALLOW_UNAUTHENTICATED says it is meant: one that listens on more than this
+ * machine, or answers to a public name that a proxy or tunnel on this machine passes on.
  */
-function readAuthToken(host: string): string | null {
+function readAuthToken(host: string, allowedHosts: readonly string[]): string | null {
   const token = (process.env.AGENT_SCAN_AUTH_TOKEN ?? "").trim();
   if (token !== "") return token;
-  if (!isLoopbackHost(host) && !readFlag("AGENT_SCAN_ALLOW_UNAUTHENTICATED")) {
+  if (readFlag("AGENT_SCAN_ALLOW_UNAUTHENTICATED")) return null;
+  const publicName = allowedHosts.find((h) => !isLoopbackHost(h));
+  if (!isLoopbackHost(host) || publicName !== undefined) {
+    const [setting, undo] = isLoopbackHost(host)
+      ? [`AGENT_SCAN_ALLOWED_HOSTS names "${publicName}"`, "take that name out"]
+      : [`HOST is "${host}"`, "listen on 127.0.0.1"];
     throw new Error(
-      `AGENT_SCAN_AUTH_TOKEN is required when HOST is "${host}": other machines could call the tools. ` +
-        "Set a token (openssl rand -hex 32), listen on 127.0.0.1, or set AGENT_SCAN_ALLOW_UNAUTHENTICATED=true " +
+      `AGENT_SCAN_AUTH_TOKEN is required when ${setting}: other machines could call the tools. ` +
+        `Set a token (openssl rand -hex 32), ${undo}, or set AGENT_SCAN_ALLOW_UNAUTHENTICATED=true ` +
         "to run an open server on purpose",
     );
   }
@@ -300,16 +309,17 @@ function readApiBase(): string {
 export function loadConfig(): Config {
   const apiBase = readApiBase();
   const host = readHost();
+  const allowedHosts = readAllowedHosts();
 
   return {
     apiBase,
-    authToken: readAuthToken(host),
+    authToken: readAuthToken(host, allowedHosts),
     rateLimitPerMin: readInt("AGENT_SCAN_RATE_LIMIT", 60),
     timeoutMs: readInt("AGENT_SCAN_TIMEOUT", 10_000),
     port: readInt("PORT", 8787),
     host,
     allowedOrigins: readList("AGENT_SCAN_ALLOWED_ORIGINS"),
-    allowedHosts: readAllowedHosts(),
+    allowedHosts,
     trustProxyHops: readInt("AGENT_SCAN_TRUST_PROXY", 0, 0),
     sessionTtlMs: readInt("AGENT_SCAN_SESSION_TTL_MS", 30 * 60_000),
     credit: {

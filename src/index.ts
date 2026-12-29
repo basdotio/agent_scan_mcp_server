@@ -19,7 +19,7 @@ function logExposure(cfg: Config): void {
   }
   if (cfg.authToken === null) {
     console.warn(
-      local
+      local && cfg.allowedHosts.every(isLoopbackHost)
         ? "⚠️  AGENT_SCAN_AUTH_TOKEN not set — any program on this machine can call the tools"
         : "⚠️  AGENT_SCAN_ALLOW_UNAUTHENTICATED is set — anyone who can reach this address can call the tools",
     );

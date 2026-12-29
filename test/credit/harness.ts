@@ -130,10 +130,11 @@ export function isError(result: unknown): boolean {
 }
 
 /** The arguments failed the tool's input schema (the SDK reports that as an error result). */
-export async function expectInputRefused(call: Promise<unknown>): Promise<void> {
+export async function expectInputRefused(call: Promise<unknown>, reason = /./): Promise<void> {
   const result = await call;
   expect(isError(result)).toBe(true);
   expect(allText(result)).toMatch(/Input validation error/);
+  expect(allText(result)).toMatch(reason);
 }
 
 export const DAY = 86_400;

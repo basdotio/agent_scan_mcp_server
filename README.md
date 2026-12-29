@@ -62,7 +62,7 @@ npm run build && npm start
 ```
 
 `npm start` and `npm run dev` read `./.env` when it exists (Node's built-in
-`process.loadEnvFile`, Node >= 20.12); variables already set in the environment take
+`process.loadEnvFile`; Node >= 22.12 is required); variables already set in the environment take
 precedence. Docker passes real environment variables and has no `.env`.
 
 The service listens on `HOST`:`PORT` (default `127.0.0.1:8787`, this machine only) over
@@ -81,9 +81,9 @@ See `.env.example`. Key settings:
 | Variable | Purpose |
 |----------|---------|
 | `AGENT_SCAN_API_BASE` | **Required**, backend base URL, either form: the public gateway `https://www.agent.bas.io/agent/api` (external users), or a self-hosted backend root such as `http://localhost:8080` |
-| `AGENT_SCAN_AUTH_TOKEN` | When set, enables Bearer auth (constant-time comparison). **Required** when `HOST` is anything but this machine, Docker included |
+| `AGENT_SCAN_AUTH_TOKEN` | When set, enables Bearer auth (constant-time comparison). **Required** when `HOST` is anything but this machine (Docker included) or `AGENT_SCAN_ALLOWED_HOSTS` has a public name |
 | `AGENT_SCAN_ALLOW_UNAUTHENTICATED` | `true` runs without a token on an address other machines can reach, on purpose; default `false` |
-| `AGENT_SCAN_ALLOWED_ORIGINS` | Web pages allowed to call the server (comma-separated Origins); empty = only pages served from this machine. MCP clients that send no Origin are not affected |
+| `AGENT_SCAN_ALLOWED_ORIGINS` | `Origin` header values accepted (comma-separated); empty = only those of pages served from this machine. MCP clients that send no Origin are not affected. The server sends no CORS headers, so for a page on another origin the proxy in front has to add them |
 | `AGENT_SCAN_ALLOWED_HOSTS` | Host names answered to besides localhost (comma-separated, no port), against DNS rebinding. While `HOST` is this machine, other names are refused, so set it when a reverse proxy or tunnel on this machine passes on its public name |
 | `AGENT_SCAN_TRUST_PROXY` | Hop count behind a reverse proxy / ELB; **must set** or per-IP rate limiting breaks |
 | `AGENT_SCAN_RATE_LIMIT` | Per-IP JSON-RPC messages per minute, default 60; a batch (at most 10 messages) counts once per message |

@@ -5,7 +5,7 @@
  * - No file → nothing happens (Docker passes real env vars and ships no .env).
  * - Variables already set in the environment win, even when set to "": Node's
  *   loader only fills in names that are not set.
- * - `process.loadEnvFile` needs Node >= 20.12 (package.json allows >= 20): on an
+ * - `process.loadEnvFile` needs Node >= 20.12 (package.json asks for >= 22.12, but npm only warns): on an
  *   older Node a present .env is skipped with a warning instead of crashing.
  */
 import { existsSync } from "node:fs";

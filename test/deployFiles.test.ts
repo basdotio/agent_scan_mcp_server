@@ -36,6 +36,24 @@ describe(".env.example", () => {
   });
 });
 
+describe("Node version", () => {
+  it("the image and package.json satisfy every installed production dependency", () => {
+    const { packages } = JSON.parse(read("package-lock.json")) as {
+      packages: Record<string, { dev?: boolean; engines?: { node?: string } }>;
+    };
+    const minimums = Object.entries(packages)
+      .filter(([, p]) => !p.dev)
+      .flatMap(([, p]) => /^>=\s*(\d+)(?:\.(\d+))?/.exec(p.engines?.node ?? "") ?? [])
+      .filter((part) => part?.startsWith(">="))
+      .map((range) => range.replace(/^>=\s*/, "").split(".").map(Number));
+    const highest = minimums.reduce((a, b) => (b[0] - a[0] || (b[1] ?? 0) - (a[1] ?? 0)) > 0 ? b : a);
+    const own = /^>=(\d+)\.(\d+)$/.exec(JSON.parse(read("package.json")).engines.node)!.slice(1).map(Number);
+    expect(own[0] - highest[0] || own[1] - (highest[1] ?? 0)).toBeGreaterThanOrEqual(0);
+    const images = [...read("Dockerfile").matchAll(/^FROM node:(\d+)-/gm)].map((m) => Number(m[1]));
+    expect(images).toEqual([own[0], own[0]]);
+  });
+});
+
 describe("docker-compose.yml", () => {
   const compose = read("docker-compose.yml");
 

@@ -209,15 +209,26 @@ describe("loadConfig: a token is required once other machines can connect", () =
 });
 
 describe("loadConfig: AGENT_SCAN_ALLOWED_HOSTS", () => {
+  const token = { AGENT_SCAN_AUTH_TOKEN: "secret" };
+
   it("host names and addresses, lower-cased; IPv6 in brackets as in a Host header", () => {
-    env({ AGENT_SCAN_ALLOWED_HOSTS: "MCP.example.com, 10.0.0.5, fd00::1" });
-    expect(loadConfig().allowedHosts).toEqual(["mcp.example.com", "10.0.0.5", "[fd00::1]"]);
+    env({ ...token, AGENT_SCAN_ALLOWED_HOSTS: "MCP.example.com, 10.0.0.5, fd00::1, mcp_backend" });
+    expect(loadConfig().allowedHosts).toEqual(["mcp.example.com", "10.0.0.5", "[fd00::1]", "mcp_backend"]);
     env({});
     expect(loadConfig().allowedHosts).toEqual([]);
   });
 
-  it.each(["https://mcp.example.com", "mcp.example.com:443", "*"])("rejects %j", (raw) => {
-    env({ AGENT_SCAN_ALLOWED_HOSTS: raw });
+  it("a public name means a proxy in front: a token is required, unless an open server is asked for", () => {
+    env({ AGENT_SCAN_ALLOWED_HOSTS: "localhost, mcp.example.com" });
+    expect(() => loadConfig()).toThrow(/AUTH_TOKEN is required when AGENT_SCAN_ALLOWED_HOSTS names "mcp.example.com"/);
+    env({ AGENT_SCAN_ALLOWED_HOSTS: "mcp.example.com", AGENT_SCAN_ALLOW_UNAUTHENTICATED: "true" });
+    expect(loadConfig().authToken).toBeNull();
+    env({ AGENT_SCAN_ALLOWED_HOSTS: "localhost, mcp.localhost" });
+    expect(loadConfig().authToken).toBeNull();
+  });
+
+  it.each(["https://mcp.example.com", "mcp.example.com:443", "*", "a..b", "-a"])("rejects %j", (raw) => {
+    env({ ...token, AGENT_SCAN_ALLOWED_HOSTS: raw });
     expect(() => loadConfig()).toThrow(/invalid AGENT_SCAN_ALLOWED_HOSTS/);
   });
 });

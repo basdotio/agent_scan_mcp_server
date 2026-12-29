@@ -60,7 +60,7 @@ npm run build && npm start
 ```
 
 `npm start` 与 `npm run dev` 会读取 `./.env`（存在时；用 Node 内置的
-`process.loadEnvFile`，需 Node >= 20.12），环境里已设的变量优先。Docker 直接传环境变量，没有 `.env`。
+`process.loadEnvFile`，需 Node >= 22.12），环境里已设的变量优先。Docker 直接传环境变量，没有 `.env`。
 
 服务以 **Streamable HTTP** 传输监听 `HOST`:`PORT`（默认 `127.0.0.1:8787`，只有本机能连），MCP 端点 `POST /mcp`，
 健康检查 `GET /healthz`。要让其他机器连进来，设 `HOST=0.0.0.0` 并同时设 `AGENT_SCAN_AUTH_TOKEN`：这种地址上没有 token 时服务拒绝启动。
@@ -75,9 +75,9 @@ npm run build && npm start
 | 变量 | 作用 |
 |------|------|
 | `AGENT_SCAN_API_BASE` | **必填**，后端 base URL，两种写法均可：公网网关 `https://www.agent.bas.io/agent/api`（外部用户），或自建后端的根地址如 `http://localhost:8080` |
-| `AGENT_SCAN_AUTH_TOKEN` | 设置后启用 Bearer 鉴权（常量时间比较）。`HOST` 不是本机时**必填**，Docker 也算 |
+| `AGENT_SCAN_AUTH_TOKEN` | 设置后启用 Bearer 鉴权（常量时间比较）。`HOST` 不是本机（Docker 也算）或 `AGENT_SCAN_ALLOWED_HOSTS` 里有公网域名时**必填** |
 | `AGENT_SCAN_ALLOW_UNAUTHENTICATED` | 设 `true` 表示有意在其他机器能连到的地址上不设 token；默认 `false` |
-| `AGENT_SCAN_ALLOWED_ORIGINS` | 允许调用本服务的网页来源（Origin，逗号分隔）；缺省只允许本机提供的页面。不带 Origin 的 MCP 客户端不受影响 |
+| `AGENT_SCAN_ALLOWED_ORIGINS` | 接受哪些 `Origin` 请求头（逗号分隔）；缺省只接受本机页面的。不带 Origin 的 MCP 客户端不受影响。本服务不发 CORS 头，别的来源的网页要读到结果，得由前面的反代加上 |
 | `AGENT_SCAN_ALLOWED_HOSTS` | 除 localhost 外还应答哪些主机名（逗号分隔，不带端口），防 DNS rebinding。`HOST` 是本机时其他主机名一律拒绝，所以同机的反代或隧道若把公网域名传过来，要在这里填上 |
 | `AGENT_SCAN_TRUST_PROXY` | 反代/ELB 后的跳数，**必设**否则 per-IP 限流失效 |
 | `AGENT_SCAN_RATE_LIMIT` | 每 IP 每分钟的 JSON-RPC 消息上限，默认 60；批量请求（最多 10 条）按条计数 |
