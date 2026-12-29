@@ -26,8 +26,8 @@ export class CreditUpstreamError extends Error {
 }
 
 /** Compact, value-free summary of a zod failure for server logs. */
-export function issuePaths(error: { issues: Array<{ path: Array<string | number>; code: string }> }): string {
-  return error.issues.map((i) => `${i.path.join(".") || "(root)"}:${i.code}`).join(", ");
+export function issuePaths(error: { issues: Array<{ path: PropertyKey[]; code: string }> }): string {
+  return error.issues.map((i) => `${i.path.map(String).join(".") || "(root)"}:${i.code}`).join(", ");
 }
 
 export const UPSTREAM_DATA_REFUSED =

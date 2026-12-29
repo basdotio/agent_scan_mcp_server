@@ -3,7 +3,7 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { BackendClient } from "../backend/client.js";
 import { Endpoints } from "../backend/endpoints.js";
 import { pagination } from "../schemas.js";
-import { jsonResult } from "../mcpResult.js";
+import { describeQuery, untrustedResult } from "../untrusted.js";
 
 const inputShape = {
   uid: z.number().int().positive(),
@@ -18,8 +18,9 @@ export function registerGetAgentFeedback(server: McpServer, client: BackendClien
   server.registerTool(
     "get_agent_feedback",
     {
-      description:
+      description: describeQuery(
         "Agent reputation: credit score, tag breakdown, and raw reviews.",
+      ),
       inputSchema: inputShape,
       annotations: { title: "Get agent feedback", readOnlyHint: true },
     },
@@ -30,7 +31,7 @@ export function registerGetAgentFeedback(server: McpServer, client: BackendClien
       const credit = creditEnv.credit ?? creditEnv; // data nests under "credit"
 
       if (!args.include_list) {
-        return jsonResult({ credit });
+        return untrustedResult({ credit });
       }
 
       const list = (await client.get(Endpoints.feedbacks, {
@@ -39,7 +40,7 @@ export function registerGetAgentFeedback(server: McpServer, client: BackendClien
         page_size: args.page_size,
       })) as Record<string, unknown>;
 
-      return jsonResult({
+      return untrustedResult({
         credit,
         feedbacks: list.feedbacks ?? [],
         total: Number(list.total ?? 0),

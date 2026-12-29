@@ -32,6 +32,7 @@
 | `AGENT_SCAN_CREDIT_MAX_PRINCIPAL` | `request_borrow`（借款额）与 `request_repay`（在借列表里的本金）共用：单笔本金上限，USDC 最小单位整数 | `25000000000000000000`（25 USDC，最高档） |
 | `AGENT_SCAN_CREDIT_MAX_FEE_BPS` | `request_borrow`（calldata 的 `maxFee`）与 `request_repay`（在借列表里的费用）共用：费用上限，占本金的基点（`0..10000`） | `500`（5%；部署参数是每 30 天 1%、期限最长 30 天） |
 
+- `.env.example` 里已填好主网部署的六个值（来自合约仓库 `deployments/56.json`，押金金额读自链上 `InviteBond.amount()`），`test/deployFiles.test.ts` 核对它们与两份 README 一致。
 - 链固定为 BSC 主网（`56`），不用配置：每笔交易的 `chain_id` 和同意书域的 `chainId` 都必须是 56。旧配置里的 `AGENT_SCAN_CREDIT_CHAIN_ID` 不再需要，可以删掉；留着的话只能是 `56`，其他值启动失败（不会被悄悄忽略）。
 - 六个部署变量（四个合约地址、root、押金金额）**全设或全不设**。全不设：服务照常启动（7 个查询工具不受影响），7 个信用工具对任何调用都返回 "BAS Credit tools are not configured …" 的错误，不请求后端、不返回任何交易或同意书（fail closed），启动日志告警。只设了一部分、地址不是非零 20 字节、混合大小写但 EIP-55 校验和不对、四个合约地址有重复、资产不是 BSC USDC、root 编号不是正整数、押金金额不是正的最小单位整数（`5.0`、`5e18` 都不行）：启动直接失败并指出是哪个变量。
 - 超时：`AGENT_SCAN_TIMEOUT`（毫秒，默认 `10000`）对所有后端请求生效，只有 `eligibility` 和 `line` 两个接口（`credit_eligibility`、`request_line`）取它与 `60000` 中较大的一个：后端答复时可能当场让 Agent Doctor 重测 agent 的端点，最长约 45 秒（`src/backend/client.ts` 的 `timeoutFor`）。
@@ -63,6 +64,7 @@
 - `request_borrow`：回显的 `agent_id`、`principal`、`term_days`（以及 `term_seconds`）等于请求；`due == principal + fee`；`pool.borrow(agentId, amount, term, to, maxFee)` 的 `agentId`、`amount`、`term == term_days × 86400`、`to`（报价不回显收款地址，只能从 calldata 核对）与请求一致，`maxFee == fee`。借款额不得超过 `AGENT_SCAN_CREDIT_MAX_PRINCIPAL`，超出时在请求后端之前就拒绝；calldata 的 `maxFee` 不得超过借款额的 `AGENT_SCAN_CREDIT_MAX_FEE_BPS`（`maxFee × 10000 > amount × MAX_FEE_BPS` 即拒绝，整数运算），超出时不返回交易并说明上限——报价、`due` 与 calldata 一致地给出离谱费用也会被拒。借款与还款共用这两个上限：`maxFee` 封住链上记下的费用，还款时核对的正是这笔费用，所以经本服务借出的每一笔，还款时都过得了同样的上限。
 - `request_repay`：回显的 `loan_id` 等于请求；正好两笔；`approve(spender, amount)` 的 `amount == due`；`repay(loanId, expectedAgentId, maxDue)` 的 `loanId` 是本笔、`expectedAgentId` 是回显的 `agent_id`、`maxDue == due`。**`due` 还要等于该 agent 在借列表（`loans?status=active`）里这一笔的 本金 + 费用**；列表取不到、列表里没有这一笔（刚借出、索引还没同步）或缺本金 / 费用时，不返回交易并说明原因。列表里的本金不得超过 `AGENT_SCAN_CREDIT_MAX_PRINCIPAL`、费用不得超过本金的 `AGENT_SCAN_CREDIT_MAX_FEE_BPS`，超出时同样不返回交易并说明上限——报价与列表一致地给出离谱金额（如 2^256 - 1）也会被拒。池子的费率或最长期限若经治理调高，需同步调高这两个上限（借款与还款同时生效）。
 - 缴押金：`approve` 的金额必须正好等于配置的 `AGENT_SCAN_CREDIT_BOND_AMOUNT`，不看后端的 `tier.amount`（line 的 `NEED_BOND` 根本不带 `tier`）。`deposit(agentId)` 是本 agent。
+- 同意书的提交时限：同意书里的 `deadline` 是拿到后 1 小时，但后端要求它不早于新邀请的到期时间（现在 + 30 分钟，C-9），所以拿到后 30 分钟内要提交 `request_line`。`credit_eligibility` 的说明按 `deadline - 30 分钟` 写出最晚提交时间。
 - `request_line`（成功与带交易的 `INVITE_PENDING`）：`firstLine` 的 `id` 是本 agent，内嵌的同意书与本次提交的逐字段相同、`sponsorId` 是 root、`maxPremiumBps == 0`；展示给 owner 的邀请金额、是否押金、过期时间取自 calldata，并要求与后端 `invite` 一致。
 - `request_delegate`：回显的 `agent_id`、`delegate` 等于请求，`clears` 与"是否零地址"一致，`owner` 是非零地址且不等于要设的代理；`setDelegate(id, delegate)` 的 `id`、`delegate` 与请求一致。
 - `request_leave`：回显的 `agent_id` 等于请求；`bas_line` 必须等于"`sponsor_id` == 配置的 root"；`line_usd`、`bond.amount_usd` 必须正好等于旁边的最小单位金额；`leave(agentId)` 是本 agent。

@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
-import { connect, ok, reject, payload, allText, lastBlock, isError, nowSec, DAY, FORBIDDEN_WORDS } from "./harness.js";
+import { connect, expectInputRefused, ok, reject, payload, allText, lastBlock, isError, nowSec, DAY, FORBIDDEN_WORDS } from "./harness.js";
 import {
   ADDR,
   AGENT,
@@ -9,7 +9,6 @@ import {
   U5,
   UID,
   checkNoRecord,
-  noRecordData,
   checkRecord,
   loanItem,
   loansPage,
@@ -397,9 +396,9 @@ describe("credit_record", () => {
 
   it("refuses a mixed-case address with a wrong EIP-55 checksum before calling the backend (L5)", async () => {
     const { client, calls } = await connect({ [ROUTE.check]: () => ok({ query: ADDR.owner, agents: [] }) });
-    await expect(
+    await expectInputRefused(
       client.callTool({ name: "credit_record", arguments: { address: "0x5aaeb6053F3E94C9b9A09f33669435E7Ef1BeAed" } }),
-    ).rejects.toThrow();
+    );
     expect(calls).toHaveLength(0);
     const res = await client.callTool({
       name: "credit_record",

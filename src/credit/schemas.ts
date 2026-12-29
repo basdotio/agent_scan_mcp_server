@@ -79,7 +79,7 @@ const TypedField = z.object({ name: z.string().max(64), type: z.string().max(64)
  */
 export const ConsentTypedDataInput = z
   .object({
-    types: z.record(z.array(TypedField).max(16)),
+    types: z.record(z.string(), z.array(TypedField).max(16)),
     primaryType: z.literal("Consent"),
     domain: z
       .object({

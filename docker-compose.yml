@@ -1,7 +1,7 @@
 # Agent Scan MCP Server — deployment.
 #
 # Usage:
-#   cp .env.example .env   # fill in AGENT_SCAN_API_BASE etc.
+#   cp .env.example .env   # then set AGENT_SCAN_AUTH_TOKEN (required here): openssl rand -hex 32
 #   docker compose up -d --build
 #
 # AGENT_SCAN_API_BASE takes either form (see .env.example):
@@ -19,11 +19,16 @@ services:
     image: agent-scan-mcp:0.1.0
     restart: unless-stopped
     ports:
-      - "${PORT:-8787}:${PORT:-8787}"
+      # Published on this machine only. Docker's own rules bypass most host firewalls, so
+      # widen this only on purpose, and prefer an HTTPS reverse proxy in front.
+      - "${AGENT_SCAN_PUBLISH_ADDR:-127.0.0.1}:${PORT:-8787}:${PORT:-8787}"
     environment:
       AGENT_SCAN_API_BASE: ${AGENT_SCAN_API_BASE}
+      # Required: the server refuses to start in a container without a token (or the explicit opt-out)
       AGENT_SCAN_AUTH_TOKEN: ${AGENT_SCAN_AUTH_TOKEN:-}
+      AGENT_SCAN_ALLOW_UNAUTHENTICATED: ${AGENT_SCAN_ALLOW_UNAUTHENTICATED:-false}
       AGENT_SCAN_ALLOWED_ORIGINS: ${AGENT_SCAN_ALLOWED_ORIGINS:-}
+      AGENT_SCAN_ALLOWED_HOSTS: ${AGENT_SCAN_ALLOWED_HOSTS:-}
       AGENT_SCAN_TRUST_PROXY: ${AGENT_SCAN_TRUST_PROXY:-0}
       AGENT_SCAN_RATE_LIMIT: ${AGENT_SCAN_RATE_LIMIT:-60}
       AGENT_SCAN_TIMEOUT: ${AGENT_SCAN_TIMEOUT:-10000}

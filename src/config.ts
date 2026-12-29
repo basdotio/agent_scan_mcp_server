@@ -5,6 +5,7 @@
 import { isIP } from "node:net";
 import { isChecksumValid } from "./credit/address.js";
 import { normaliseApiBase } from "./backend/url.js";
+import { isLoopbackHost } from "./http/loopback.js";
 
 export interface Config {
   /**
@@ -25,8 +26,10 @@ export interface Config {
    * connections from other hosts, e.g. in a container (docker-compose.yml does).
    */
   host: string;
-  /** Allowed Origin header values; empty = allow any (dev). Exact match. */
+  /** Allowed Origin header values, exact match; empty = only pages served from this machine. */
   allowedOrigins: string[];
+  /** Host names (no port) answered to besides loopback ones; see hostGuard for the empty list. */
+  allowedHosts: string[];
   /** express `trust proxy` setting (number of hops); 0 = disabled. */
   trustProxyHops: number;
   /** Idle session TTL in ms; sessions untouched longer are reaped. */
@@ -231,6 +234,43 @@ function loadCreditDeployment(): CreditDeployment | null {
   };
 }
 
+/** AGENT_SCAN_ALLOWED_HOSTS: host names or IP addresses, without scheme, port or path. */
+function readAllowedHosts(): string[] {
+  const hosts = readList("AGENT_SCAN_ALLOWED_HOSTS").map((h) => h.toLowerCase());
+  const bad = hosts.find((h) => !HOSTNAME.test(h) && isIP(h.replace(/^\[(.*)\]$/, "$1")) === 0);
+  if (bad !== undefined) {
+    throw new Error(
+      `invalid AGENT_SCAN_ALLOWED_HOSTS: expected host names without scheme or port (mcp.example.com), got "${bad}"`,
+    );
+  }
+  // URL.hostname, which these are compared with, writes IPv6 in brackets.
+  return hosts.map((h) => (isIP(h) === 6 ? `[${h}]` : h));
+}
+
+function readFlag(name: string): boolean {
+  const raw = (process.env[name] ?? "").trim().toLowerCase();
+  if (["", "0", "false"].includes(raw)) return false;
+  if (["1", "true"].includes(raw)) return true;
+  throw new Error(`invalid ${name}: expected true or false, got "${raw}"`);
+}
+
+/**
+ * AGENT_SCAN_AUTH_TOKEN. Listening on anything but this machine without one is
+ * refused, unless AGENT_SCAN_ALLOW_UNAUTHENTICATED says it is meant.
+ */
+function readAuthToken(host: string): string | null {
+  const token = (process.env.AGENT_SCAN_AUTH_TOKEN ?? "").trim();
+  if (token !== "") return token;
+  if (!isLoopbackHost(host) && !readFlag("AGENT_SCAN_ALLOW_UNAUTHENTICATED")) {
+    throw new Error(
+      `AGENT_SCAN_AUTH_TOKEN is required when HOST is "${host}": other machines could call the tools. ` +
+        "Set a token (openssl rand -hex 32), listen on 127.0.0.1, or set AGENT_SCAN_ALLOW_UNAUTHENTICATED=true " +
+        "to run an open server on purpose",
+    );
+  }
+  return null;
+}
+
 const API_BASE_EXAMPLES =
   "the public gateway https://www.agent.bas.io/agent/api, or a self-hosted backend root such as http://localhost:8080";
 
@@ -259,16 +299,17 @@ function readApiBase(): string {
 
 export function loadConfig(): Config {
   const apiBase = readApiBase();
-  const authTokenRaw = (process.env.AGENT_SCAN_AUTH_TOKEN ?? "").trim();
+  const host = readHost();
 
   return {
     apiBase,
-    authToken: authTokenRaw === "" ? null : authTokenRaw,
+    authToken: readAuthToken(host),
     rateLimitPerMin: readInt("AGENT_SCAN_RATE_LIMIT", 60),
     timeoutMs: readInt("AGENT_SCAN_TIMEOUT", 10_000),
     port: readInt("PORT", 8787),
-    host: readHost(),
+    host,
     allowedOrigins: readList("AGENT_SCAN_ALLOWED_ORIGINS"),
+    allowedHosts: readAllowedHosts(),
     trustProxyHops: readInt("AGENT_SCAN_TRUST_PROXY", 0, 0),
     sessionTtlMs: readInt("AGENT_SCAN_SESSION_TTL_MS", 30 * 60_000),
     credit: {

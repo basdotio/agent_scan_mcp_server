@@ -25,6 +25,9 @@ function env(vars: Record<string, string | undefined>): void {
     "AGENT_SCAN_CREDIT_MAX_PRINCIPAL",
     "AGENT_SCAN_CREDIT_MAX_FEE_BPS",
     "HOST",
+    "AGENT_SCAN_AUTH_TOKEN",
+    "AGENT_SCAN_ALLOW_UNAUTHENTICATED",
+    "AGENT_SCAN_ALLOWED_HOSTS",
   ];
   for (const name of [...Object.keys(CREDIT_ENV), ...optional]) vi.stubEnv(name, "");
   for (const [name, value] of Object.entries(vars)) vi.stubEnv(name, value ?? "");
@@ -169,7 +172,7 @@ describe("loadConfig: HOST (listen address)", () => {
   });
 
   it.each(["0.0.0.0", "127.0.0.1", "::", "::1", "localhost", "mcp.internal", " 10.0.0.5 "])("accepts %j", (raw) => {
-    env({ HOST: raw });
+    env({ HOST: raw, AGENT_SCAN_AUTH_TOKEN: "t" });
     expect(loadConfig().host).toBe(raw.trim());
   });
 
@@ -180,4 +183,41 @@ describe("loadConfig: HOST (listen address)", () => {
       expect(() => loadConfig()).toThrow(/invalid HOST/);
     },
   );
+});
+
+describe("loadConfig: a token is required once other machines can connect", () => {
+  it.each(["0.0.0.0", "::", "10.0.0.5", "mcp.internal"])("HOST=%s without a token → fails fast", (host) => {
+    env({ HOST: host });
+    expect(() => loadConfig()).toThrow(/AGENT_SCAN_AUTH_TOKEN is required/);
+    env({ HOST: host, AGENT_SCAN_AUTH_TOKEN: "secret" });
+    expect(loadConfig().authToken).toBe("secret");
+  });
+
+  it.each(["127.0.0.1", "127.0.0.2", "::1", "localhost"])("HOST=%s needs none", (host) => {
+    env({ HOST: host });
+    expect(loadConfig().authToken).toBeNull();
+  });
+
+  it("an open server has to be asked for by name", () => {
+    env({ HOST: "0.0.0.0", AGENT_SCAN_ALLOW_UNAUTHENTICATED: "true" });
+    expect(loadConfig().authToken).toBeNull();
+    env({ HOST: "0.0.0.0", AGENT_SCAN_ALLOW_UNAUTHENTICATED: "false" });
+    expect(() => loadConfig()).toThrow(/AGENT_SCAN_AUTH_TOKEN is required/);
+    env({ HOST: "0.0.0.0", AGENT_SCAN_ALLOW_UNAUTHENTICATED: "maybe" });
+    expect(() => loadConfig()).toThrow(/invalid AGENT_SCAN_ALLOW_UNAUTHENTICATED/);
+  });
+});
+
+describe("loadConfig: AGENT_SCAN_ALLOWED_HOSTS", () => {
+  it("host names and addresses, lower-cased; IPv6 in brackets as in a Host header", () => {
+    env({ AGENT_SCAN_ALLOWED_HOSTS: "MCP.example.com, 10.0.0.5, fd00::1" });
+    expect(loadConfig().allowedHosts).toEqual(["mcp.example.com", "10.0.0.5", "[fd00::1]"]);
+    env({});
+    expect(loadConfig().allowedHosts).toEqual([]);
+  });
+
+  it.each(["https://mcp.example.com", "mcp.example.com:443", "*"])("rejects %j", (raw) => {
+    env({ AGENT_SCAN_ALLOWED_HOSTS: raw });
+    expect(() => loadConfig()).toThrow(/invalid AGENT_SCAN_ALLOWED_HOSTS/);
+  });
 });

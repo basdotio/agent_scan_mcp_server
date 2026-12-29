@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
-import { connect, reject, payload, allText, lastBlock, isError, nowSec, DAY, FORBIDDEN_WORDS } from "./harness.js";
+import { connect, expectInputRefused, reject, payload, allText, lastBlock, isError, nowSec, DAY, FORBIDDEN_WORDS } from "./harness.js";
 import {
   ADDR,
   AGENT,
@@ -181,8 +181,8 @@ describe("request_borrow", () => {
 
   it("recipient: refuses the zero address and a mixed-case address with a wrong EIP-55 checksum (L5)", async () => {
     const { client, calls } = await connect({});
-    await expect(borrow(client, args({ to: `0x${"0".repeat(40)}` }))).rejects.toThrow();
-    await expect(borrow(client, args({ to: "0x5aaeb6053F3E94C9b9A09f33669435E7Ef1BeAed" }))).rejects.toThrow();
+    await expectInputRefused(borrow(client, args({ to: `0x${"0".repeat(40)}` })));
+    await expectInputRefused(borrow(client, args({ to: "0x5aaeb6053F3E94C9b9A09f33669435E7Ef1BeAed" })));
     expect(calls).toHaveLength(0);
   });
 
@@ -303,10 +303,10 @@ describe("request_borrow", () => {
       args({ amount: "0.0000000000000000001" }), // more than 18 decimals
       args({ term_days: 0 }),
     ];
-    for (const a of bad) await expect(borrow(client, a)).rejects.toThrow();
+    for (const a of bad) await expectInputRefused(borrow(client, a));
     // amounts are decimal strings only (L5): a JSON number may already have lost precision
-    await expect(borrow(client, args({ amount: 5 }))).rejects.toThrow();
-    await expect(borrow(client, args({ amount: 0.1 }))).rejects.toThrow();
+    await expectInputRefused(borrow(client, args({ amount: 5 })));
+    await expectInputRefused(borrow(client, args({ amount: 0.1 })));
     const zero = await borrow(client, args({ amount: "0" }));
     expect(isError(zero)).toBe(true);
     expect(calls).toHaveLength(0);

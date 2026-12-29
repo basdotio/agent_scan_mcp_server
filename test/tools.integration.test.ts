@@ -116,9 +116,16 @@ d("tools (live backend)", () => {
     }
   });
 
+  it("get_job finds the job list_jobs returned, whatever the size of its id", async () => {
+    const { jobs } = text(await client.callTool({ name: "list_jobs", arguments: { page_size: 5 } }));
+    for (const { chain_id, commerce_contract, job_id } of jobs) {
+      const out = text(await client.callTool({ name: "get_job", arguments: { chain_id, commerce_contract, job_id } }));
+      expect(out.job?.job_id).toBe(job_id);
+    }
+  });
+
   it("rejects invalid input (uid=0)", async () => {
-    await expect(
-      client.callTool({ name: "get_agent", arguments: { uid: 0 } }),
-    ).rejects.toThrow();
+    const res = await client.callTool({ name: "get_agent", arguments: { uid: 0 } });
+    expect(res.isError).toBe(true);
   });
 });

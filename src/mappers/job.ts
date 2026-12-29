@@ -11,7 +11,7 @@ export function toCommerceJob(raw: Raw): CommerceJob {
     chain_id: str(raw.chain_id),
     chain_name: raw.chain_name ? str(raw.chain_name) : undefined,
     commerce_contract: str(raw.commerce_contract),
-    job_id: num(raw.job_id),
+    job_id: str(raw.job_id), // large ids arrive as strings (backend/json.ts)
     status: str(raw.status),
     updated_at: num(raw.updated_at),
     client: str(raw.client),

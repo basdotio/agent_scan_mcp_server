@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
-import { connect, reject, payload, allText, lastBlock, isError, nowSec, DAY, FORBIDDEN_WORDS } from "./harness.js";
+import { connect, expectInputRefused, reject, payload, allText, lastBlock, isError, nowSec, DAY, FORBIDDEN_WORDS } from "./harness.js";
 import {
   ADDR,
   AGENT,
@@ -264,8 +264,8 @@ describe("request_repay", () => {
 
   it("rejects an invalid loan_id before calling the backend", async () => {
     const { client, calls } = await connect({});
-    await expect(repay(client, "abc")).rejects.toThrow();
-    await expect(repay(client, 0)).rejects.toThrow();
+    await expectInputRefused(repay(client, "abc"));
+    await expectInputRefused(repay(client, 0));
     expect(calls).toHaveLength(0);
   });
 });
