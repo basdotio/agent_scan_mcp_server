@@ -45,7 +45,8 @@ const inputShape = {
 const DESCRIPTION = describe(
   "Step 2 of opening a BAS Credit line: submit the consent the owner signed (from credit_eligibility) and get " +
     "back the unsigned transaction that opens the line, for the owner to send and pay gas for. " +
-    "The returned transaction expires after a short time; if it does, start again from credit_eligibility. " +
+    "Submit the consent within 30 minutes of getting it from credit_eligibility. The returned transaction also " +
+    "expires, 30 minutes after it is issued. If either runs out, start again from credit_eligibility. " +
     "Like credit_eligibility, the answer lists the common checks (the C group only) and missing, and the call " +
     "can take up to about a minute while the backend re-tests the agent.",
   true,

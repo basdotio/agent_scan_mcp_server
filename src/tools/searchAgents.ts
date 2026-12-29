@@ -4,7 +4,7 @@ import type { BackendClient } from "../backend/client.js";
 import { Endpoints } from "../backend/endpoints.js";
 import { ChainId, pagination } from "../schemas.js";
 import { toAgentSummaries } from "../mappers/agent.js";
-import { jsonResult } from "../mcpResult.js";
+import { describeQuery, untrustedResult } from "../untrusted.js";
 
 const inputShape = {
   name: z.string().optional().describe("Fuzzy name match"),
@@ -27,8 +27,9 @@ export function registerSearchAgents(server: McpServer, client: BackendClient): 
   server.registerTool(
     "search_agents",
     {
-      description:
+      description: describeQuery(
         "Search and discover agents by name, skill, or semantic description.",
+      ),
       inputSchema: inputShape,
       annotations: { title: "Search agents", readOnlyHint: true },
     },
@@ -46,7 +47,7 @@ export function registerSearchAgents(server: McpServer, client: BackendClient): 
           have_feedback: args.have_feedback,
         })) as Record<string, unknown>;
         const agents = toAgentSummaries(data.agent_list);
-        return jsonResult({ agents, total: agents.length, page: 1, mode: "semantic" });
+        return untrustedResult({ agents, total: agents.length, page: 1, mode: "semantic" });
       }
 
       const data = (await client.post(Endpoints.agentList, {
@@ -60,7 +61,7 @@ export function registerSearchAgents(server: McpServer, client: BackendClient): 
         page: args.page,
         page_size: args.page_size,
       })) as Record<string, unknown>;
-      return jsonResult({
+      return untrustedResult({
         agents: toAgentSummaries(data.agent_list),
         total: Number(data.total ?? 0),
         page: Number(data.current_page ?? args.page),

@@ -5,6 +5,7 @@
 import { isIP } from "node:net";
 import { isChecksumValid } from "./credit/address.js";
 import { normaliseApiBase } from "./backend/url.js";
+import { hostnameOf, isLoopbackHost } from "./http/loopback.js";
 
 export interface Config {
   /**
@@ -25,8 +26,10 @@ export interface Config {
    * connections from other hosts, e.g. in a container (docker-compose.yml does).
    */
   host: string;
-  /** Allowed Origin header values; empty = allow any (dev). Exact match. */
+  /** Allowed Origin header values, exact match; empty = only pages served from this machine. */
   allowedOrigins: string[];
+  /** Host names (no port) answered to besides loopback ones; see hostGuard for the empty list. */
+  allowedHosts: string[];
   /** express `trust proxy` setting (number of hops); 0 = disabled. */
   trustProxyHops: number;
   /** Idle session TTL in ms; sessions untouched longer are reaped. */
@@ -231,6 +234,54 @@ function loadCreditDeployment(): CreditDeployment | null {
   };
 }
 
+/**
+ * AGENT_SCAN_ALLOWED_HOSTS: host names or IP addresses, without scheme, port or path, written the
+ * way hostGuard reads a Host header, so that every accepted value can match one. Underscores are
+ * fine: proxies often pass on the name of an upstream or container (mcp_backend).
+ */
+function readAllowedHosts(): string[] {
+  return readList("AGENT_SCAN_ALLOWED_HOSTS").map((raw) => {
+    const name = hostnameOf(isIP(raw) === 6 ? `[${raw}]` : raw);
+    const hasPort = /:\d*$/.test(raw) && isIP(raw.replace(/^\[(.*)\]$/, "$1")) !== 6;
+    if (name === undefined || hasPort || !/^(?:\[.+\]|[a-z0-9_](?:[a-z0-9._-]*[a-z0-9_])?)$/.test(name) || name.includes("..")) {
+      throw new Error(
+        `invalid AGENT_SCAN_ALLOWED_HOSTS: expected host names without scheme or port (mcp.example.com), got "${raw}"`,
+      );
+    }
+    return name;
+  });
+}
+
+function readFlag(name: string): boolean {
+  const raw = (process.env[name] ?? "").trim().toLowerCase();
+  if (["", "0", "false"].includes(raw)) return false;
+  if (["1", "true"].includes(raw)) return true;
+  throw new Error(`invalid ${name}: expected true or false, got "${raw}"`);
+}
+
+/**
+ * AGENT_SCAN_AUTH_TOKEN. Without one, a server others can reach is refused, unless
+ * AGENT_SCAN_ALLOW_UNAUTHENTICATED says it is meant: one that listens on more than this
+ * machine, or answers to another name than localhost, which a proxy or tunnel on this machine passes on.
+ */
+function readAuthToken(host: string, allowedHosts: readonly string[]): string | null {
+  const token = (process.env.AGENT_SCAN_AUTH_TOKEN ?? "").trim();
+  if (token !== "") return token;
+  if (readFlag("AGENT_SCAN_ALLOW_UNAUTHENTICATED")) return null;
+  const otherName = allowedHosts.find((h) => !isLoopbackHost(h));
+  if (!isLoopbackHost(host) || otherName !== undefined) {
+    const [setting, undo] = isLoopbackHost(host)
+      ? [`AGENT_SCAN_ALLOWED_HOSTS names "${otherName}"`, "take that name out"]
+      : [`HOST is "${host}"`, "listen on 127.0.0.1"];
+    throw new Error(
+      `AGENT_SCAN_AUTH_TOKEN is required when ${setting}: other machines could call the tools. ` +
+        `Set a token (openssl rand -hex 32), ${undo}, or set AGENT_SCAN_ALLOW_UNAUTHENTICATED=true ` +
+        "to run an open server on purpose",
+    );
+  }
+  return null;
+}
+
 const API_BASE_EXAMPLES =
   "the public gateway https://www.agent.bas.io/agent/api, or a self-hosted backend root such as http://localhost:8080";
 
@@ -259,16 +310,18 @@ function readApiBase(): string {
 
 export function loadConfig(): Config {
   const apiBase = readApiBase();
-  const authTokenRaw = (process.env.AGENT_SCAN_AUTH_TOKEN ?? "").trim();
+  const host = readHost();
+  const allowedHosts = readAllowedHosts();
 
   return {
     apiBase,
-    authToken: authTokenRaw === "" ? null : authTokenRaw,
+    authToken: readAuthToken(host, allowedHosts),
     rateLimitPerMin: readInt("AGENT_SCAN_RATE_LIMIT", 60),
     timeoutMs: readInt("AGENT_SCAN_TIMEOUT", 10_000),
     port: readInt("PORT", 8787),
-    host: readHost(),
+    host,
     allowedOrigins: readList("AGENT_SCAN_ALLOWED_ORIGINS"),
+    allowedHosts,
     trustProxyHops: readInt("AGENT_SCAN_TRUST_PROXY", 0, 0),
     sessionTtlMs: readInt("AGENT_SCAN_SESSION_TTL_MS", 30 * 60_000),
     credit: {

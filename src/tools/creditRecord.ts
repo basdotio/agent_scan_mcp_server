@@ -1,4 +1,5 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { HIDDEN_MARK } from "../credit/text.js";
 import type { BackendClient, Query } from "../backend/client.js";
 import { Endpoints } from "../backend/endpoints.js";
 import { AgentId } from "../schemas.js";
@@ -28,6 +29,7 @@ const DESCRIPTION = describe(
     "Each record says whether the agent ID exists on the registry (exists) and who holds the line (line.owner); " +
     "an address or name lookup also returns that address's own facts (wallet: draws repaid on time, late, and not " +
     "repaid on time while it was the owner), to screen an owner across all its agents. " +
+    `${HIDDEN_MARK} in a name stands for hidden characters: it is not the name it resembles. ` +
     "Read-only.",
   false,
 );

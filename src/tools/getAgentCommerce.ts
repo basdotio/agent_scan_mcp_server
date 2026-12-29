@@ -3,7 +3,7 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { BackendClient } from "../backend/client.js";
 import { Endpoints } from "../backend/endpoints.js";
 import { ChainId } from "../schemas.js";
-import { jsonResult } from "../mcpResult.js";
+import { describeQuery, untrustedResult } from "../untrusted.js";
 
 const inputShape = {
   uid: z.number().int().positive(),
@@ -19,8 +19,9 @@ export function registerGetAgentCommerce(server: McpServer, client: BackendClien
   server.registerTool(
     "get_agent_commerce",
     {
-      description:
+      description: describeQuery(
         "Agent commerce activity: per-role scores, jobs, and volume.",
+      ),
       inputSchema: inputShape,
       annotations: { title: "Get agent commerce", readOnlyHint: true },
     },
@@ -40,7 +41,7 @@ export function registerGetAgentCommerce(server: McpServer, client: BackendClien
         out.stats = statsEnv.stats ?? statsEnv;
       }
 
-      return jsonResult(out);
+      return untrustedResult(out);
     },
   );
 }

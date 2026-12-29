@@ -135,7 +135,7 @@ export function toLineRejection(
       bond_transactions: bond.transactions,
       instructions: [
         ...bondInstructions(bond),
-        "Once the bond is on chain, call request_line again with the same signed consent; if the consent has expired, call credit_eligibility again first.",
+        "Once the bond is on chain, call request_line again with the same signed consent if that is still within 30 minutes of getting it; otherwise call credit_eligibility again and sign the new one.",
       ],
     };
   }

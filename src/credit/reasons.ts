@@ -48,7 +48,8 @@ const MESSAGES: Record<string, (x: ReasonExtras) => string> = {
   EPOCH_FULL: (x) => `New credit lines for this period are used up. ${nextPeriod(x)}`,
   BLOCKED: () => "This agent or its owner cannot apply for a credit line at this time.",
   BAD_CONSENT: () =>
-    "The consent does not match or has expired. Call credit_eligibility again for a new consent and have the owner sign it again.",
+    "The consent does not match or was submitted too late (it has to be submitted within 30 minutes of getting it). " +
+    "Call credit_eligibility again for a new consent and have the owner sign it again.",
   BAD_SIGNATURE: () =>
     "The consent signature is not valid. Make sure the agent's current owner address signed it (a contract wallet " +
     "signs through ERC-1271), then try again.",

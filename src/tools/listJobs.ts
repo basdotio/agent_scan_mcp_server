@@ -4,7 +4,7 @@ import type { BackendClient } from "../backend/client.js";
 import { Endpoints } from "../backend/endpoints.js";
 import { ChainId, CommerceRole, JobStatus, pagination } from "../schemas.js";
 import { toCommerceJobs } from "../mappers/job.js";
-import { jsonResult } from "../mcpResult.js";
+import { describeQuery, untrustedResult } from "../untrusted.js";
 
 const inputShape = {
   chain_id: ChainId.optional(),
@@ -34,8 +34,9 @@ export function registerListJobs(server: McpServer, client: BackendClient): void
   server.registerTool(
     "list_jobs",
     {
-      description:
+      description: describeQuery(
         "Browse and filter on-chain commerce jobs (ERC-8183).",
+      ),
       inputSchema: inputShape,
       annotations: { title: "List commerce jobs", readOnlyHint: true },
     },
@@ -60,7 +61,7 @@ export function registerListJobs(server: McpServer, client: BackendClient): void
         page_size: args.page_size,
       })) as Record<string, unknown>;
 
-      return jsonResult({
+      return untrustedResult({
         jobs: toCommerceJobs(data.jobs),
         total: Number(data.total ?? 0),
       });

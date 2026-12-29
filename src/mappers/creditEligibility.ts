@@ -38,7 +38,7 @@ const DecimalString = z.string().regex(/^\d{1,78}$/);
  * what the owner signs.
  */
 const ConsentTypedData = z.object({
-  types: z.record(z.array(z.object({ name: z.string().max(64), type: z.string().max(64) }).strict()).max(16)),
+  types: z.record(z.string(), z.array(z.object({ name: z.string().max(64), type: z.string().max(64) }).strict()).max(16)),
   primaryType: z.literal("Consent"),
   domain: z
     .object({
@@ -180,6 +180,22 @@ function eligibilityInstructions(
   return [...bondSteps, ...consentSteps(consent)];
 }
 
+/**
+ * When the signed consent has to reach request_line. Its own deadline is an
+ * hour away, but the backend refuses a consent that ends before the 30-minute
+ * invite it is about to issue would (C-9), so only the first half is usable.
+ */
+const INVITE_TTL_SEC = 30 * 60;
+
+function submitBy(deadline: number | undefined): string {
+  const latest = deadline === undefined ? "" : `, by ${formatUtc(deadline - INVITE_TTL_SEC)}`;
+  return (
+    ` Submit it with request_line within 30 minutes of getting it${latest}: later than that it is refused, even ` +
+    "though the deadline inside the consent is an hour away. If that time has passed, call credit_eligibility again " +
+    "and have the owner sign the new consent."
+  );
+}
+
 function consentSteps(consent: ConsentTypedData | null): string[] {
   if (!consent) {
     return ["The backend did not return a consent to sign this time, so this cannot continue yet. Call credit_eligibility again later."];
@@ -188,7 +204,7 @@ function consentSteps(consent: ConsentTypedData | null): string[] {
   return [
     "The owner signs the consent with EIP-712 themselves: it agrees that the BAS Credit treasury sponsors a " +
       "credit line for this agent; the signature itself moves no funds." +
-      (deadline !== undefined ? ` The consent is valid until ${formatUtc(deadline)}.` : ""),
+      submitBy(deadline),
     "Binance Agentic Wallet: first turn on Developer Mode in the Binance App (Agentic Wallet page → settings at " +
       "the top right → Developer Mode; check with `baw wallet settings --json` that devMode.enabled is true), then " +
       `preview with \`baw sign-message preview --binanceChainId ${consent.domain.chainId} --signType EIP712 --message '${BAW_EIP712_MESSAGE}' --json\`` +

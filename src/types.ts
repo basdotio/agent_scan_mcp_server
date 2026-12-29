@@ -36,7 +36,8 @@ export interface CommerceJob {
   chain_id: string;
   chain_name?: string;
   commerce_contract: string;
-  job_id: number;
+  /** uint64 as a decimal string: a JSON number would round it above 2^53. */
+  job_id: string;
   status: string;
   updated_at: number;
   client: string;

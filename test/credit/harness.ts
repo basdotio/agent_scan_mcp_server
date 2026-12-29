@@ -3,7 +3,7 @@
  * global `fetch`, plus an MCP client wired to our server over an in-memory
  * transport. The full path (zod → handler → BackendClient → mapper) runs.
  */
-import { vi } from "vitest";
+import { expect, vi } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { BackendClient } from "../../src/backend/client.js";
@@ -73,6 +73,7 @@ export const testConfig = (credit: CreditSettings = TEST_CREDIT): Config => ({
   port: 0,
   host: "127.0.0.1",
   allowedOrigins: [],
+  allowedHosts: [],
   trustProxyHops: 0,
   sessionTtlMs: 60_000,
   credit,
@@ -126,6 +127,14 @@ export function lastBlock(result: unknown): string {
 
 export function isError(result: unknown): boolean {
   return (result as ToolResult).isError === true;
+}
+
+/** The arguments failed the tool's input schema (the SDK reports that as an error result). */
+export async function expectInputRefused(call: Promise<unknown>, reason = /./): Promise<void> {
+  const result = await call;
+  expect(isError(result)).toBe(true);
+  expect(allText(result)).toMatch(/Input validation error/);
+  expect(allText(result)).toMatch(reason);
 }
 
 export const DAY = 86_400;

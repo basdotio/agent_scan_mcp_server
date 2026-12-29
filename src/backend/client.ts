@@ -9,7 +9,9 @@
  */
 import { McpError, ErrorCode } from "@modelcontextprotocol/sdk/types.js";
 import type { Config, CreditSettings } from "../config.js";
+import { BodyTooLargeError, readBody } from "./body.js";
 import { Endpoints } from "./endpoints.js";
+import { parseJsonExact } from "./json.js";
 import { backendUrl } from "./url.js";
 
 /**
@@ -18,6 +20,9 @@ import { backendUrl } from "./url.js";
  * (about 45 s at most), far beyond the usual AGENT_SCAN_TIMEOUT.
  */
 export const ASSESSMENT_TIMEOUT_MS = 60_000;
+
+/** Largest backend response accepted; the biggest page (500 leaderboard entries) is far smaller. */
+export const MAX_RESPONSE_BYTES = 8 * 1024 * 1024;
 
 const ASSESSMENT_PATHS: ReadonlySet<string> = new Set([Endpoints.creditEligibility, Endpoints.creditLine]);
 
@@ -117,45 +122,56 @@ export class BackendClient {
       }
     }
 
+    const { status, text } = await this.request(method, path, url, opts.body);
+
+    // True infra failure (the backend wraps app errors in HTTP 200 envelopes).
+    if (status >= 500) {
+      console.error(`[backend] ${method} ${path} returned HTTP ${status}`);
+      throw new McpError(ErrorCode.InternalError, "upstream error");
+    }
+    const env = parseEnvelope(text);
+    if (env === undefined) {
+      console.error(`[backend] ${method} ${path} returned something other than a JSON envelope`);
+      throw new McpError(ErrorCode.InternalError, "upstream returned an unexpected response");
+    }
+    return env;
+  }
+
+  /** One HTTP exchange. The timeout covers it to the last byte of the body, not just the headers. */
+  private async request(method: Method, path: string, url: URL, body: unknown): Promise<{ status: number; text: string }> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutFor(path, this.cfg.timeoutMs));
-
-    let res: Response;
+    const post = method === "POST";
     try {
-      res = await fetch(url, {
+      const res = await fetch(url, {
         method,
         signal: controller.signal,
-        headers:
-          method === "POST" ? { "content-type": "application/json" } : undefined,
-        body: method === "POST" ? JSON.stringify(opts.body ?? {}) : undefined,
+        headers: post ? { "content-type": "application/json" } : undefined,
+        body: post ? JSON.stringify(body ?? {}) : undefined,
       });
+      return { status: res.status, text: await readBody(res, MAX_RESPONSE_BYTES) };
     } catch (err) {
       const timedOut = err instanceof Error && err.name === "AbortError";
       // Log internal detail server-side; return a generic message to the caller.
-      console.error(
-        `[backend] ${method} ${path} ${timedOut ? "timeout" : "network error"}:`,
-        err,
-      );
-      throw new McpError(
-        ErrorCode.InternalError,
-        timedOut ? "upstream request timed out" : "upstream unavailable",
-      );
+      console.error(`[backend] ${method} ${path} ${timedOut ? "timeout" : "failed"}:`, err);
+      throw new McpError(ErrorCode.InternalError, timedOut ? "upstream request timed out" : upstreamFailure(err));
     } finally {
       clearTimeout(timer);
     }
+  }
+}
 
-    // True infra failure (the backend wraps app errors in HTTP 200 envelopes).
-    if (res.status >= 500) {
-      console.error(`[backend] ${method} ${path} returned HTTP ${res.status}`);
-      throw new McpError(ErrorCode.InternalError, "upstream error");
-    }
+function upstreamFailure(err: unknown): string {
+  return err instanceof BodyTooLargeError ? "upstream response too large" : "upstream unavailable";
+}
 
-    try {
-      return (await res.json()) as Envelope;
-    } catch {
-      console.error(`[backend] ${method} ${path} returned non-JSON`);
-      throw new McpError(ErrorCode.InternalError, "upstream returned an unexpected response");
-    }
+/** The backend's envelope, or undefined when the body is not one. */
+function parseEnvelope(text: string): Envelope | undefined {
+  try {
+    const parsed = parseJsonExact(text);
+    return isRecord(parsed) ? (parsed as unknown as Envelope) : undefined;
+  } catch {
+    return undefined;
   }
 }
 

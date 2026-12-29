@@ -1,5 +1,6 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
-import { connect, reject, payload, allText, lastBlock, isError, FORBIDDEN_WORDS } from "./harness.js";
+import { formatUtc } from "../../src/credit/format.js";
+import { connect, expectInputRefused, reject, payload, allText, lastBlock, isError, FORBIDDEN_WORDS } from "./harness.js";
 import {
   ADDR,
   AGENT,
@@ -26,6 +27,16 @@ const call = (client: Awaited<ReturnType<typeof connect>>["client"]) =>
   client.callTool({ name: "credit_eligibility", arguments: { agent_id: AGENT } });
 
 describe("credit_eligibility", () => {
+  it("says when the signed consent has to be submitted: 30 minutes before its own deadline (C-9)", async () => {
+    const { client } = await connect({ [ROUTE.eligibility]: () => eligibilityReady(), [ROUTE.loans]: () => noLoans() });
+    const out = payload(await call(client));
+    const text = out.instructions.join("\n");
+    const latest = Number(out.consent.message.deadline) - 30 * 60;
+    expect(text).toContain("within 30 minutes of getting it");
+    expect(text).toContain(`by ${formatUtc(latest)}`);
+    expect(text).not.toContain(formatUtc(Number(out.consent.message.deadline)));
+  });
+
   it("ready: tier, pass / fail / skipped per check, missing, next step and the consent to sign", async () => {
     const { client, calls } = await connect({
       [ROUTE.eligibility]: () =>
@@ -404,7 +415,7 @@ describe("credit_eligibility", () => {
 
   it("rejects an invalid agent_id before calling the backend", async () => {
     const { client, calls } = await connect({});
-    await expect(client.callTool({ name: "credit_eligibility", arguments: { agent_id: "0" } })).rejects.toThrow();
+    await expectInputRefused(client.callTool({ name: "credit_eligibility", arguments: { agent_id: "0" } }));
     expect(calls).toHaveLength(0);
   });
 });

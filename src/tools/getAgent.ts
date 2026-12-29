@@ -3,7 +3,7 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { BackendClient } from "../backend/client.js";
 import { Endpoints } from "../backend/endpoints.js";
 import { toAgentProfile } from "../mappers/credits.js";
-import { jsonResult } from "../mcpResult.js";
+import { describeQuery, untrustedResult } from "../untrusted.js";
 
 const inputShape = {
   uid: z
@@ -17,8 +17,9 @@ export function registerGetAgent(server: McpServer, client: BackendClient): void
   server.registerTool(
     "get_agent",
     {
-      description:
+      description: describeQuery(
         "Unified agent profile: identity + commerce + feedback credit.",
+      ),
       inputSchema: inputShape,
       annotations: { title: "Get agent profile", readOnlyHint: true },
     },
@@ -26,7 +27,7 @@ export function registerGetAgent(server: McpServer, client: BackendClient): void
       const data = (await client.get(Endpoints.agentCredits, {
         uid: args.uid,
       })) as Record<string, unknown>;
-      return jsonResult(toAgentProfile(data));
+      return untrustedResult({ ...toAgentProfile(data) });
     },
   );
 }

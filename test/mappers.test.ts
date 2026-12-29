@@ -68,7 +68,7 @@ describe("toCommerceJob — snake_case DTO source", () => {
       paid_amount_usd: 0.99,
       completed_at: 1700000500,
     });
-    expect(j.job_id).toBe(42);
+    expect(j.job_id).toBe("42"); // always a string: ids can exceed 2^53
     expect(j.budget).toBe("1000000000000000000"); // string, not number
     expect(j.budget_usd).toBe(1.0);
     expect(j.completed_at).toBe(1700000500);
