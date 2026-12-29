@@ -24,7 +24,7 @@ export interface PublicCheck {
 
 /**
  * The backend lists only its common checks, the C group ("C-1" … "C-14"; line adds C-9 … C-12).
- * Any other id is dropped: what the owner can fix to go without a bond is in `missing`.
+ * Any other id is dropped.
  */
 const CHECK_ID = /^C-\d{1,3}$/;
 const CHECK_STATUSES: readonly string[] = ["pass", "fail", "skipped"];
@@ -45,9 +45,9 @@ const MISSING_CODE = /^[A-Z][A-Z0-9_]{1,63}$/;
 const MAX_MISSING = 16;
 
 /**
- * `missing` (eligibility and line, backend 2026-12-22): every condition for a bond-free line
- * that the owner can still fix, in the backend's fixed order. Passed through unchanged; not an
- * array (or absent, from an older backend) → []; an entry that is not a code is dropped.
+ * `missing` (eligibility and line, backend 2026-12-22): the backend's codes, normally none, in its own
+ * order. Passed through unchanged; not an array (or absent, from an older backend) → []; an entry
+ * that is not a code is dropped.
  */
 export function toMissing(raw: unknown): string[] {
   if (!Array.isArray(raw)) return [];

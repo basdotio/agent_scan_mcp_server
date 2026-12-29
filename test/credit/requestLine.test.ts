@@ -46,7 +46,7 @@ describe("request_line", () => {
     expect(out).toMatchObject({ ok: true, agent_id: AGENT, status: "ready", next_step: "send_transaction" });
     expect(out.invite).toEqual({
       basis: "agent_id",
-      basis_label: "Agent ID (bond-free)",
+      basis_label: "Agent ID",
       amount: U5,
       amount_u: "5",
       amount_usd: "5",

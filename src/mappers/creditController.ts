@@ -161,7 +161,7 @@ export function toLeaveQuote(data: Raw, agentId: string, dep: CreditDeployment, 
     ...(bond ? { bond } : {}),
     transaction,
     instructions: [
-      `After leaving, ${whose}, and the agent can no longer draw on it; the repayment record stays. Using BAS Credit again means applying again through credit_eligibility.`,
+      `After leaving, ${whose}, and the agent can no longer draw on it; the repayment record stays. Using BAS Credit again means applying again through credit_eligibility; that line starts at 5 USDC with a 5 USDC bond, for the same owner too.`,
       "Leaving cannot be undone; the owner should confirm before sending.",
       ...(bond ? [bondLine(bond, owner, now)] : []),
       `Sent by the owner ${owner}${delegate ? ` or the delegate ${delegate}` : ""}; from any other address it fails (and the gas is still spent).`,

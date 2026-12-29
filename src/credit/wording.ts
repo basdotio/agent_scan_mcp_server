@@ -19,17 +19,15 @@ export const MONEY_NOTICE =
   "(to / data / value / gas) for the owner to review and send. Never pass a private key or seed phrase to any tool.";
 
 /**
- * What `missing` means (credit_eligibility, request_line; backend 2026-12-22). The owner-fixable
- * bond-free conditions are only here: `checks` lists the common C group and nothing else.
+ * The bond every line needs, and how to read `status` and `missing` (credit_eligibility).
+ * The codes in `missing` are passed through but not explained: the answer is in `status`.
  */
-export const MISSING_HELP =
-  "missing lists every condition for a bond-free line that the owner can still fix, all at once and in this " +
-  "order: NO_AGENT_ID or AGENT_ID_TOO_NEW (the owner's wallet holds no Binance Agent ID, or has held it for " +
-  "less than 7 days), AGENT_TOO_NEW (the agent was registered less than 7 days ago, or is not indexed yet), " +
-  "ENDPOINT_SILENT (Agent Doctor got no answer from the agent's endpoint, or has not tested it lately; it is " +
-  "re-tested on the spot once the other conditions are met), AGENT_ID_USED (this Agent ID has already opened " +
-  "its one bond-free first line). It is [] when there is nothing on that list to fix; that alone does not mean " +
-  "the line is bond-free: status and tier say what is offered. Do not read these conditions from checks.";
+export const BOND_HELP =
+  "Every line needs a 5 USDC bond and starts at 5 USDC; the repayment record can raise it to 25 USDC. A line " +
+  "opened again also starts at 5 USDC with a bond, for the same owner too. need_bond is the normal first answer; " +
+  "ready comes once the bond is in place. The bond goes back to whoever deposited it once the line has ended, " +
+  "nothing is outstanding and 4 days have passed since the deposit; it is forfeited if a draw is marked not " +
+  "repaid on time. missing is an array, normally []: go by status.";
 
 export const describe = (purpose: string, money: boolean): string =>
   [purpose, money ? MONEY_NOTICE : "", UNTRUSTED_TEXT_NOTICE].filter((s) => s !== "").join(" ");
@@ -62,9 +60,9 @@ export const BAW_EIP712_MESSAGE = '{"method":"eth_signTypedData_v4","params":["<
 /** Spec §10.1: how a line was granted. */
 const BASIS_LABELS: Record<string, string> = {
   bond: "bond",
-  agent_id: "Agent ID (bond-free)",
-  agent_id_work: "Agent ID plus completed jobs (bond-free)",
-  returning: "returning owner, reopened (bond-free)",
+  agent_id: "Agent ID",
+  agent_id_work: "Agent ID plus completed jobs",
+  returning: "returning owner, reopened",
 };
 
 export function basisLabel(basis: string | undefined): string | undefined {

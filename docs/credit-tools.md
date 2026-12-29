@@ -4,10 +4,14 @@
 
 ## 工具
 
+每条额度都要缴 5 USDC 押金，从 5 USDC 起；还款记录可以把它提到 25 USDC。再开一条额度，同一个
+owner 也一样，仍从 5 USDC 起并要缴押金。额度结束、没有在借且押金缴满 4 天后，押金退回缴押金的
+地址；有一笔被标记未按期归还，押金就不退。
+
 | 工具 | 后端接口 | 作用 |
 |---|---|---|
 | `credit_record` | `GET /agent/credit/check`，有在借时加 `GET /agent/credit/loans?status=active`（每次最多为 `AGENT_SCAN_CREDIT_RECORD_LOAN_LOOKUPS` 个 agent 拉） | 额度、还款记录、每笔在借（含 `loan_id`）、提额进度、是否有未按期归还。`agent_id` / `address` / `name` 三选一。只读。每条记录带 `exists`（agent ID 是否在池所用的 8004 注册表里；为 `false` 时附说明"未注册"）与 `line.owner`（额度持有人）；按 `address` / `name` 查时另返回 `wallet`（该地址作为借款时 owner 的按时、晚还、未按期归还笔数与 `repaid_on_time`；名字无人持有时为 `null`），可以按 owner 筛查 |
-| `credit_eligibility` | `GET /agent/credit/eligibility` | 状态（`ready` / `need_bond`）、档位（后端按固定顺序选档，不是挑最高档）、C 组每项检查、`missing`（owner 还能补上的免押金条件）、下一步、待签同意书（EIP-712）、需要时附缴押金的两笔待发交易 |
+| `credit_eligibility` | `GET /agent/credit/eligibility` | 状态（第一次正常是 `need_bond`，押金到位后是 `ready`）、档位、C 组每项检查、`missing`（正常为 `[]`）、下一步、待签同意书（EIP-712）、`need_bond` 时附缴押金的两笔待发交易 |
 | `request_line` | `POST /agent/credit/line` | 提交 owner 签好的同意书，拿到 `firstLine` 待发交易；答复里同样有 C 组检查和 `missing` |
 | `request_borrow` | `GET /agent/credit/tx/borrow` | 报价与 `borrow` 待发交易 |
 | `request_repay` | `GET /agent/credit/tx/repay`，再加 `loans?status=active` 与 `check` | 应还金额与 `approve` + `repay` 两笔待发交易 |
@@ -92,8 +96,8 @@
 
 - 面向 owner 的文案（`message`、`instructions`、`status_notes`、提醒、错误说明）**一律英文**（2026-12-05 起，spec §10.3），与工具描述一致，由 agent 按用户的语言转述。用词：额度 "credit line"、还款记录 "repayment record"、未按期归还 "not repaid on time"；不出现 "loan"、"lending"、"yield"、"credit score"、"default"（`loan_id`、`defaultable_at` 等技术字段名除外）。`test/credit/safety.test.ts` 检查 `src/` 注释以外没有中文字符，各工具测试用 `FORBIDDEN_WORDS`（按词边界的英文禁用词）检查返回文本。
 - `credit_record` 不输出 `score_onchain`；无记录时返回 `agent_id`、`agent_uid`、`name`、`exists`、`has_record: false`，已注册的 agent 另带 `owner_defaulted` 和 `verdict`（后端 2026-12-14 起在无记录时也给这两项；旧后端不给，就不输出），没有其他记录字段。`exists: false` 时另附 `status_notes` 说明该编号未注册；`owner_defaulted: true` 时另附与有记录时同一句说明（owner 地址有未按时归还，名下所有 agent 都不能借），此时 `verdict` 为 `owner_not_repaid_on_time`。
-- `credit_eligibility` / `request_line` 只输出每项检查的 `{id, status}`（`pass` / `fail` / `skipped`），丢弃其他任何原始数据。后端 2026-12-22 起 `checks` 只列 C 组（eligibility：C-1..C-8、C-13、C-14；line 另加 C-9..C-12），检查编号也只认 `C-` 加数字，其他编号（包括别的组）整项丢弃。不要从 `checks` 推断免押金条件：owner 自己能补上的免押金条件只看 `missing`。
-- `missing`（2026-12-22 起，eligibility 与 line 的答复，成功和拒绝都有）：owner 自己能补上的免押金条件，凡不满足的一次全部列出，顺序固定：`NO_AGENT_ID` 或 `AGENT_ID_TOO_NEW`（owner 钱包没有 Binance Agent ID，或持有不满 7 天）、`AGENT_TOO_NEW`（agent 注册不满 7 天，或还没被索引到）、`ENDPOINT_SILENT`（Agent Doctor 没测到端点响应，也可能只是最近没测过；其他条件满足后会当场再测）、`AGENT_ID_USED`（这个 Agent ID 已开过一次免押金首条额度）。按后端顺序原样透出；工具输出里总有这个字段，后端没给或不是数组时为 `[]`，不像代码的项（不是大写字母、数字、下划线组成的码）丢弃，最多 16 项。为 `[]` 不等于能免押金（例如条件都满足、前面的检查已拒绝时都是 `[]`），给什么额度看 `status` 和 `tier`。其他工具的拒绝没有这个字段。工具描述里写了每个码的意思（`src/credit/wording.ts` 的 `MISSING_HELP`）。
+- `credit_eligibility` / `request_line` 只输出每项检查的 `{id, status}`（`pass` / `fail` / `skipped`），丢弃其他任何原始数据。后端 2026-12-22 起 `checks` 只列 C 组（eligibility：C-1..C-8、C-13、C-14；line 另加 C-9..C-12），检查编号也只认 `C-` 加数字，其他编号（包括别的组）整项丢弃。要不要缴押金看 `status`，不要从 `checks` 推断。
+- `missing`（2026-12-22 起，eligibility 与 line 的答复，成功和拒绝都有）：数组，正常为 `[]`；要不要缴押金看 `status`。工具输出里总有这个字段：后端给的代码按原顺序透出，后端没给或不是数组时为 `[]`，不像代码的项（不是大写字母、数字、下划线组成的码）丢弃，最多 16 项。其他工具的拒绝没有这个字段。
 - 后端 `notes`（固定英文句子）按数据对待，与名称同样清洗（去掉控制字符和格式字符，含双向覆盖、零宽字符，换行与连续空白并成一个空格），清洗后为空的丢弃，最多 8 条、每条最多 400 字符。
 - `request_borrow` 不透出后端英文 `advice`，改用报价里的结构化字段生成英文建议。
 - 所有映射只复制列出的字段：后端多给的字段不会透出。

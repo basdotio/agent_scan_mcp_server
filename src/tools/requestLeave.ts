@@ -16,7 +16,7 @@ const DESCRIPTION = describe(
   "Prepare leaving an agent's BAS Credit line: returns the unsigned pool.leave transaction for the owner or " +
     "its delegate to send, what happens to the line (handed back whole to the sponsor; the repayment record " +
     "stays) and to the bond. Only possible with nothing outstanding, and it cannot be undone: using BAS Credit " +
-    "again needs a new application.",
+    "again needs a new application, and that line starts at 5 USDC with a 5 USDC bond, for the same owner too.",
   true,
 );
 

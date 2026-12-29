@@ -68,7 +68,7 @@ const MESSAGES: Record<string, (x: ReasonExtras) => string> = {
         "time. Call credit_eligibility again for the two bond transactions (approve first, then the deposit); once " +
         "they are on chain, sign the consent and call request_line.",
   AGENT_ID_USED: () =>
-    "This Agent ID has already been used for the bond-free first credit line. Call credit_eligibility again to see the tiers available.",
+    "The answer changed since the last check. Call credit_eligibility again to see the line on offer and the bond it needs.",
   INVITES_PAUSED: () => "Credit line invitations are paused for now; try again later.",
   // request / service
   INVALID_REQUEST: () => "The backend rejected the request parameters as invalid; check them and try again.",
@@ -81,8 +81,7 @@ const MESSAGES: Record<string, (x: ReasonExtras) => string> = {
     "drawn on. Use credit_eligibility to check again.",
   LINE_FROZEN: () => "This credit line is frozen: no new draws; what is already drawn is repaid as usual.",
   BOND_MISSING: () =>
-    "The bond does not meet the borrowing rules: a bonded line needs the current owner's own bond, and a bond-free " +
-    "line must not carry someone else's leftover bond. Sort out the bond, then try again.",
+    "The bond for this line is missing, or a previous owner's bond is still held. Sort out the bond, then try again.",
   LOAN_SIZE_OUT_OF_RANGE: () => "The amount of a single draw is outside the allowed range; adjust the amount.",
   TERM_OUT_OF_RANGE: () => "The term is outside the allowed range; adjust term_days.",
   INSUFFICIENT_CAPACITY: () =>

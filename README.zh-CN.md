@@ -39,10 +39,14 @@
 只有配置了 `AGENT_SCAN_CREDIT_*` 部署（见下文）才能用，否则每次调用都拒绝。返回交易的工具，
 交易一经 owner 发出就动用真实资金，agent 只应在 owner 明确同意时调用。
 
+每条额度都要缴 5 USDC 押金，从 5 USDC 起；还款记录可以把它提到 25 USDC。再开一条额度，同一个
+owner 也一样，仍从 5 USDC 起并要缴押金。额度结束、没有在借且押金缴满 4 天后，押金退回缴押金的
+地址；有一笔被标记未按期归还，押金就不退。
+
 | Tool | 作用 |
 |------|------|
 | `credit_record` | 只读。agent 的额度、还款记录、每笔在借（含 `loan_id`）、提额进度、是否有未按期归还；按 agent ID、地址或 `.ai` 名字查 |
-| `credit_eligibility` | 开额度第 1 步：状态（`ready` / `need_bond`）、档位（后端按固定顺序选档，不是挑最高档）、C 组检查、`missing`（owner 还能补上的免押金条件）、待 owner 签的 EIP-712 同意书，需要押金时附缴押金的两笔待发交易（先 approve 再 deposit） |
+| `credit_eligibility` | 开额度第 1 步：状态（第一次正常是 `need_bond`，押金到位后是 `ready`）、档位、C 组检查、`missing`（正常为 `[]`，以状态为准）、待 owner 签的 EIP-712 同意书，`need_bond` 时附缴押金的两笔待发交易（先 approve 再 deposit） |
 | `request_line` | 第 2 步：提交 owner 签好的同意书，返回开额度的 `firstLine` 待发交易，由 owner 发出 |
 | `request_borrow` | 报价（费用、到期时间、宽限期结束、是否计入提额）和借款待发交易，由 owner 或额度代理发出 |
 | `request_repay` | 一笔在借的应还金额和两笔待发交易（先 USDC approve 再 repay），任何人都可以发 |

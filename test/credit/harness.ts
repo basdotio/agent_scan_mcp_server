@@ -153,3 +153,6 @@ export const FORBIDDEN_WORDS: RegExp[] = [
   /\b[Cc]redit score\b/,
   /\b[Dd]efault(?:s|ed|ing)?\b(?!")/,
 ];
+
+/** Every line needs a bond: no tool text may offer one without. */
+export const OFFERS_NO_BOND = /bond-free|no bond|without a bond|免押/i;
