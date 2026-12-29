@@ -11,7 +11,7 @@
 import { formatU, optDecimal, toUnitString } from "./amount.js";
 import { requireUsdOf } from "./crossCheck.js";
 import { optTimestamp } from "./format.js";
-import { cleanName } from "./text.js";
+import { cleanText } from "./text.js";
 import { basisLabel, KNOWN_BASES } from "./wording.js";
 import { type Raw, isRaw, optStr } from "../mappers/coerce.js";
 
@@ -64,7 +64,7 @@ const MAX_NOTE_LEN = 400;
 export function toNotes(raw: unknown): string[] {
   if (!Array.isArray(raw)) return [];
   return raw
-    .map((n) => cleanName(n, MAX_NOTE_LEN))
+    .map((n) => cleanText(n, MAX_NOTE_LEN))
     .filter((n): n is string => n !== undefined)
     .slice(0, MAX_NOTES);
 }

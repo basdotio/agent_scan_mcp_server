@@ -5,7 +5,7 @@
 import { isIP } from "node:net";
 import { isChecksumValid } from "./credit/address.js";
 import { normaliseApiBase } from "./backend/url.js";
-import { isLoopbackHost } from "./http/loopback.js";
+import { hostnameOf, isLoopbackHost } from "./http/loopback.js";
 
 export interface Config {
   /**
@@ -234,20 +234,22 @@ function loadCreditDeployment(): CreditDeployment | null {
   };
 }
 
-/** As HOSTNAME, plus underscores: proxies often pass on the name of an upstream or container (mcp_backend). */
-const HOST_HEADER_NAME = /^(?=.{1,253}$)[A-Za-z0-9_](?:[A-Za-z0-9_-]*[A-Za-z0-9_])?(?:\.[A-Za-z0-9_](?:[A-Za-z0-9_-]*[A-Za-z0-9_])?)*$/;
-
-/** AGENT_SCAN_ALLOWED_HOSTS: host names or IP addresses, without scheme, port or path. */
+/**
+ * AGENT_SCAN_ALLOWED_HOSTS: host names or IP addresses, without scheme, port or path, written the
+ * way hostGuard reads a Host header, so that every accepted value can match one. Underscores are
+ * fine: proxies often pass on the name of an upstream or container (mcp_backend).
+ */
 function readAllowedHosts(): string[] {
-  const hosts = readList("AGENT_SCAN_ALLOWED_HOSTS").map((h) => h.toLowerCase());
-  const bad = hosts.find((h) => !HOST_HEADER_NAME.test(h) && isIP(h.replace(/^\[(.*)\]$/, "$1")) === 0);
-  if (bad !== undefined) {
-    throw new Error(
-      `invalid AGENT_SCAN_ALLOWED_HOSTS: expected host names without scheme or port (mcp.example.com), got "${bad}"`,
-    );
-  }
-  // URL.hostname, which these are compared with, writes IPv6 in brackets.
-  return hosts.map((h) => (isIP(h) === 6 ? `[${h}]` : h));
+  return readList("AGENT_SCAN_ALLOWED_HOSTS").map((raw) => {
+    const name = hostnameOf(isIP(raw) === 6 ? `[${raw}]` : raw);
+    const hasPort = /:\d*$/.test(raw) && isIP(raw.replace(/^\[(.*)\]$/, "$1")) !== 6;
+    if (name === undefined || hasPort || !/^(?:\[.+\]|[a-z0-9_](?:[a-z0-9._-]*[a-z0-9_])?)$/.test(name) || name.includes("..")) {
+      throw new Error(
+        `invalid AGENT_SCAN_ALLOWED_HOSTS: expected host names without scheme or port (mcp.example.com), got "${raw}"`,
+      );
+    }
+    return name;
+  });
 }
 
 function readFlag(name: string): boolean {
@@ -260,16 +262,16 @@ function readFlag(name: string): boolean {
 /**
  * AGENT_SCAN_AUTH_TOKEN. Without one, a server others can reach is refused, unless
  * AGENT_SCAN_ALLOW_UNAUTHENTICATED says it is meant: one that listens on more than this
- * machine, or answers to a public name that a proxy or tunnel on this machine passes on.
+ * machine, or answers to another name than localhost, which a proxy or tunnel on this machine passes on.
  */
 function readAuthToken(host: string, allowedHosts: readonly string[]): string | null {
   const token = (process.env.AGENT_SCAN_AUTH_TOKEN ?? "").trim();
   if (token !== "") return token;
   if (readFlag("AGENT_SCAN_ALLOW_UNAUTHENTICATED")) return null;
-  const publicName = allowedHosts.find((h) => !isLoopbackHost(h));
-  if (!isLoopbackHost(host) || publicName !== undefined) {
+  const otherName = allowedHosts.find((h) => !isLoopbackHost(h));
+  if (!isLoopbackHost(host) || otherName !== undefined) {
     const [setting, undo] = isLoopbackHost(host)
-      ? [`AGENT_SCAN_ALLOWED_HOSTS names "${publicName}"`, "take that name out"]
+      ? [`AGENT_SCAN_ALLOWED_HOSTS names "${otherName}"`, "take that name out"]
       : [`HOST is "${host}"`, "listen on 127.0.0.1"];
     throw new Error(
       `AGENT_SCAN_AUTH_TOKEN is required when ${setting}: other machines could call the tools. ` +

@@ -10,30 +10,13 @@ import { BackendClient } from "./backend/client.js";
 import { isGatewayBase } from "./backend/url.js";
 import { type Config, loadConfig } from "./config.js";
 import { type DotEnvResult, loadDotEnv } from "./env.js";
-import { isLoopbackHost } from "./http/loopback.js";
-
-function logExposure(cfg: Config): void {
-  const local = isLoopbackHost(cfg.host);
-  if (local) {
-    console.log("listening on this machine only; set HOST=0.0.0.0 (and AGENT_SCAN_AUTH_TOKEN) to accept connections from other hosts");
-  }
-  if (cfg.authToken === null) {
-    console.warn(
-      local && cfg.allowedHosts.every(isLoopbackHost)
-        ? "⚠️  AGENT_SCAN_AUTH_TOKEN not set — any program on this machine can call the tools"
-        : "⚠️  AGENT_SCAN_ALLOW_UNAUTHENTICATED is set — anyone who can reach this address can call the tools",
-    );
-  }
-  if (cfg.allowedOrigins.length === 0) {
-    console.log("AGENT_SCAN_ALLOWED_ORIGINS not set — browser pages may call only from this machine");
-  }
-}
+import { exposureNotes } from "./http/exposure.js";
 
 function logStartup(cfg: Config, dotEnv: DotEnvResult): void {
   const baseKind = isGatewayBase(cfg.apiBase) ? "public gateway, /agent/<route> → <base>/<route>" : "backend root";
   console.log(`agent-scan MCP server on ${cfg.host}:${cfg.port}/mcp → backend ${cfg.apiBase} (${baseKind})`);
   if (dotEnv.loaded) console.log(`loaded ${dotEnv.path} (variables already set in the environment take precedence)`);
-  logExposure(cfg);
+  for (const { level, text } of exposureNotes(cfg)) console[level](text);
   const credit = cfg.credit.deployment;
   if (credit === null) {
     console.warn("⚠️  AGENT_SCAN_CREDIT_* not set — the 7 BAS Credit tools refuse every call (values: .env.example)");

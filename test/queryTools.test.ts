@@ -121,19 +121,50 @@ describe("third-party text", () => {
     const long = "x".repeat(2_000);
     expect(cleanUntrusted(long)).toBe(long);
     expect(cleanUntrusted(`${long}y`)).toBe(`${long}… [truncated]`);
-    expect(Object.keys(cleanUntrusted({ ["k".repeat(5_000)]: 1 }) as object)[0].length).toBeLessThan(250);
+    const key = "k".repeat(200);
+    expect(Object.keys(cleanUntrusted({ [key]: 1, [`${key}k`]: 2 }) as object)).toEqual([key, `${key}… [truncated]`]);
     const list = cleanUntrusted(Array(5_000).fill(1)) as unknown[];
-    expect(list).toHaveLength(101);
-    expect(list.at(-1)).toBe("… [4900 more not shown]");
-    const keys = cleanUntrusted(Object.fromEntries(Array.from({ length: 300 }, (_, i) => [`t${i}`, i]))) as object;
-    expect(Object.entries(keys).at(-1)).toEqual(["…", "… [200 more not shown]"]);
+    expect(list).toHaveLength(501);
+    expect(list.at(-1)).toBe("… [4500 more not shown]");
+    const many = Object.fromEntries(Array.from({ length: 700 }, (_, i) => [`t${i}`, i]));
+    expect(Object.entries(cleanUntrusted(many) as object).at(-1)).toEqual(["…", "… [200 more not shown]"]);
+    expect(cleanUntrusted({ "…": "theirs", ...many })).toMatchObject({ "…": "theirs", "… (2)": "… [201 more not shown]" });
     const deep = JSON.parse("[".repeat(5_000) + "]".repeat(5_000));
     expect(JSON.stringify(cleanUntrusted(deep)).length).toBeLessThan(100);
     expect(cleanUntrusted({ n: 1.5, b: false, z: null, u: "" })).toEqual({ n: 1.5, b: false, z: null, u: "" });
   });
 
   it("a key that cleans to another key does not replace it", () => {
-    expect(cleanUntrusted({ "a\u200b": 1, a: 2, "a\u200c": 3 })).toEqual({ a: 2, "a (2)": 1, "a (3)": 3 });
+    expect(cleanUntrusted({ "a\u200b": 1, a: 2, "a\u200c": 3 })).toEqual({ a: 2, "a\uFFFD": 1, "a\uFFFD (2)": 3 });
+    expect(cleanUntrusted({ "a\n": 1, a: 2 })).toEqual({ a: 2, "a (2)": 1 });
+  });
+
+  it("a name with hidden characters does not read as the name it copies; emoji stay whole", () => {
+    const emoji = "\u2764\uFE0F \u{1F468}\u200D\u{1F469}\u200D\u{1F467} \u{1F44D}\u{1F3FD} 1\uFE0F\u20E3";
+    const name = "bin\u3164\uFE0Fance.ai";
+    expect(cleanUntrusted({ name, chain_name: "b\u200Bsc", description: name, nested: [{ name: emoji }] })).toEqual({
+      name: "bin\uFFFDance.ai",
+      chain_name: "b\uFFFDsc",
+      description: "binance.ai",
+      nested: [{ name: emoji }],
+    });
+    expect(cleanUntrusted("\u2764\uFE0F\uFE0F\u200Dx")).toBe("\u2764\uFE0Fx"); // only what belongs to the emoji
+    expect(THIRD_PARTY_NOTICE).toContain("\uFFFD in a name");
+  });
+
+  it("shows every tag of an agent with many; shortens names before leaving any out", () => {
+    const tags = (n: number, width: number) =>
+      Array.from({ length: n }, (_, i) => ({
+        tag1: `${i} ${"t".repeat(width)}`, tag2: "", feedback_count: 1, avg_score: 87.5, last_feedback_at: 1_766_000_000,
+      }));
+    const real = tags(300, 60);
+    expect(cleanUntrusted({ tag_count: 300, tags: real })).toEqual({ tag_count: 300, tags: real });
+    const wide = (cleanUntrusted({ tags: tags(150, 1_500) }) as { tags: Array<{ tag1: string }> }).tags;
+    expect(wide).toHaveLength(150);
+    expect(wide[149].tag1).toMatch(/^149 t{290,}… \[truncated\]$/);
+    const huge = (cleanUntrusted({ tags: tags(400, 1_500) }) as { tags: unknown[] }).tags;
+    expect(huge).toHaveLength(101);
+    expect(huge.at(-1)).toBe("… [300 more not shown]");
   });
 
   it("one oversized entry is cut without costing the others anything", async () => {
@@ -142,22 +173,37 @@ describe("third-party text", () => {
     const { call } = await connect({ [Endpoints.agentList]: JSON.stringify({ agent_list: agents, total: 2 }) });
     const [flood, plain] = payload(await call("search_agents", { name: "a" })).agents;
     expect(flood).toMatchObject({ uid: 1, name: "flood" });
-    expect(JSON.stringify(flood).length).toBeLessThanOrEqual(MAX_ENTRY_CHARS);
+    expect(JSON.stringify(flood, null, 2).length).toBeLessThanOrEqual(MAX_ENTRY_CHARS);
     expect(JSON.stringify(flood)).toContain("more not shown]");
     expect(plain.description).toBe("d".repeat(1_500));
   });
 
-  it("a whole result stays bounded however much third parties write", () => {
-    const wide = (n: number, width: number) => Array.from({ length: n }, () => ({ text: "w".repeat(width), more: "w".repeat(width) }));
-    const list = payload(untrustedResult({ list: wide(MAX_ENTRIES, 1_900) })).list as unknown[];
-    expect(JSON.stringify(list).length).toBeLessThan(MAX_LIST_CHARS + 2_000);
-    expect(list.at(-1)).toBe(`… [${MAX_ENTRIES - list.length + 1} more not shown]`);
-    expect(payload(untrustedResult({ list: wide(MAX_ENTRIES, 300) })).list).toHaveLength(MAX_ENTRIES);
+  it("no entry drops off a page because of long ones before it", () => {
+    const long = Array.from({ length: 80 }, (_, uid) => ({ uid, d: "x".repeat(2_000), skills: Array(100).fill("y".repeat(70)) }));
+    const plain = Array.from({ length: 20 }, (_, i) => ({ uid: 80 + i, d: "p".repeat(1_500) }));
+    const list = payload(untrustedResult({ list: [...long, ...plain] })).list;
+    expect(list.map((e: { uid: number }) => e.uid)).toEqual(Array.from({ length: 100 }, (_, i) => i));
+    expect(list.slice(80)).toEqual(plain);
 
+    const full = Array.from({ length: MAX_ENTRIES }, (_, uid) => ({ uid, text: "w".repeat(1_900), more: "w".repeat(1_900) }));
+    const page = payload(untrustedResult({ list: full })).list;
+    expect(page.map((e: { uid: number }) => e.uid)).toEqual(full.map((e) => e.uid));
+    expect(JSON.stringify(page, null, 2).length).toBeLessThan(1.2 * MAX_LIST_CHARS);
+    const over = payload(untrustedResult({ list: Array(MAX_ENTRIES + 7).fill({ a: 1 }) })).list;
+    expect(over).toHaveLength(MAX_ENTRIES + 1);
+    expect(over.at(-1)).toBe("… [7 more not shown]");
+  });
+
+  it("a whole field stays bounded however much third parties write", () => {
     const tags = Object.fromEntries(Array.from({ length: 20_000 }, (_, i) => [`${i}${"t".repeat(300)}`, i]));
     expect(JSON.stringify(payload(untrustedResult({ tags })).tags).length).toBeLessThanOrEqual(MAX_FIELD_CHARS);
-    const nest = (depth: number): unknown => (depth === 0 ? "n" : Array(6).fill(nest(depth - 1)));
-    expect(cleanUntrusted(nest(7))).toBe("… [truncated]");
+    // Each step of shortening is needed by some shape: 20 wide lists, 5 of 5 of 5, then nothing fits.
+    const nest = (width: number, depth: number): unknown => (depth === 0 ? "n".repeat(90) : Array(width).fill(nest(width, depth - 1)));
+    const second = cleanUntrusted({ a: nest(30, 2) }, 60_000) as { a: unknown[] };
+    expect(second.a).toHaveLength(21);
+    const third = cleanUntrusted({ a: nest(20, 3) }, 60_000) as { a: unknown[] };
+    expect(third.a).toHaveLength(6);
+    expect(cleanUntrusted(nest(6, 6))).toBe("… [truncated]");
     const shallow = Array.from({ length: MAX_ENTRIES }, () => ({ rows: Array(90).fill(Array(90).fill(1)) }));
     const [block] = untrustedResult({ list: shallow }).content;
     expect(block.type === "text" && block.text.length).toBeLessThan(2 * MAX_LIST_CHARS);

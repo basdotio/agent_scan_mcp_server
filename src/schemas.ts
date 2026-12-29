@@ -52,7 +52,7 @@ export const JobId = z
   .union(
     [
       z.string().trim().refine(isUint64, JOB_ID_ERROR),
-      z.number(JOB_ID_ERROR).int(JOB_ID_ERROR).nonnegative(JOB_ID_ERROR).max(Number.MAX_SAFE_INTEGER, JOB_ID_ERROR),
+      z.number(JOB_ID_ERROR).int().nonnegative().max(Number.MAX_SAFE_INTEGER),
     ],
     { error: JOB_ID_ERROR },
   )

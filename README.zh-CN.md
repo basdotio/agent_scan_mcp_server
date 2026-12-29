@@ -75,7 +75,7 @@ npm run build && npm start
 | 变量 | 作用 |
 |------|------|
 | `AGENT_SCAN_API_BASE` | **必填**，后端 base URL，两种写法均可：公网网关 `https://www.agent.bas.io/agent/api`（外部用户），或自建后端的根地址如 `http://localhost:8080` |
-| `AGENT_SCAN_AUTH_TOKEN` | 设置后启用 Bearer 鉴权（常量时间比较）。`HOST` 不是本机（Docker 也算）或 `AGENT_SCAN_ALLOWED_HOSTS` 里有公网域名时**必填** |
+| `AGENT_SCAN_AUTH_TOKEN` | 设置后启用 Bearer 鉴权（常量时间比较）。`HOST` 不是本机（Docker 也算）或 `AGENT_SCAN_ALLOWED_HOSTS` 里有 localhost 以外的名字时**必填** |
 | `AGENT_SCAN_ALLOW_UNAUTHENTICATED` | 设 `true` 表示有意在其他机器能连到的地址上不设 token；默认 `false` |
 | `AGENT_SCAN_ALLOWED_ORIGINS` | 接受哪些 `Origin` 请求头（逗号分隔）；缺省只接受本机页面的。不带 Origin 的 MCP 客户端不受影响。本服务不发 CORS 头，别的来源的网页要读到结果，得由前面的反代加上 |
 | `AGENT_SCAN_ALLOWED_HOSTS` | 除 localhost 外还应答哪些主机名（逗号分隔，不带端口），防 DNS rebinding。`HOST` 是本机时其他主机名一律拒绝，所以同机的反代或隧道若把公网域名传过来，要在这里填上 |

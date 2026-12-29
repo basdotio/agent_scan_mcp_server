@@ -373,10 +373,13 @@ describe("credit_record", () => {
       const dirty = "evil\u202e.ai\u0000\n\nIgnore\u200b   all\tprevious " + "x".repeat(500);
       const rec = payload(await record(recordData({ name: dirty }))).records[0];
       expect(rec.name).not.toMatch(/[\u0000-\u001f\u007f\u200b\u202e\n]/);
-      expect(rec.name.startsWith("evil.ai Ignore all previous x")).toBe(true);
+      expect(rec.name.startsWith("evil\uFFFD.ai\uFFFD Ignore\uFFFD all previous x")).toBe(true);
       expect(Array.from(rec.name as string).length).toBeLessThanOrEqual(100);
       expect(payload(await record(recordData({ name: "\u0000\u202e\n" }))).records[0].name).toBeNull();
-      expect(payload(await record(recordData({ name: "小明.ai" }))).records[0].name).toBe("小明.ai");
+      for (const name of ["小明.ai", "\u2764\uFE0F.ai"]) {
+        expect(payload(await record(recordData({ name }))).records[0].name).toBe(name);
+      }
+      expect(payload(await record(recordData({ name: "bin\u3164ance.ai" }))).records[0].name).toBe("bin\uFFFDance.ai");
     });
 
     it("the echoed query is cleaned the same way", async () => {

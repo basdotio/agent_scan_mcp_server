@@ -81,7 +81,7 @@ See `.env.example`. Key settings:
 | Variable | Purpose |
 |----------|---------|
 | `AGENT_SCAN_API_BASE` | **Required**, backend base URL, either form: the public gateway `https://www.agent.bas.io/agent/api` (external users), or a self-hosted backend root such as `http://localhost:8080` |
-| `AGENT_SCAN_AUTH_TOKEN` | When set, enables Bearer auth (constant-time comparison). **Required** when `HOST` is anything but this machine (Docker included) or `AGENT_SCAN_ALLOWED_HOSTS` has a public name |
+| `AGENT_SCAN_AUTH_TOKEN` | When set, enables Bearer auth (constant-time comparison). **Required** when `HOST` is anything but this machine (Docker included) or `AGENT_SCAN_ALLOWED_HOSTS` names anything but localhost |
 | `AGENT_SCAN_ALLOW_UNAUTHENTICATED` | `true` runs without a token on an address other machines can reach, on purpose; default `false` |
 | `AGENT_SCAN_ALLOWED_ORIGINS` | `Origin` header values accepted (comma-separated); empty = only those of pages served from this machine. MCP clients that send no Origin are not affected. The server sends no CORS headers, so for a page on another origin the proxy in front has to add them |
 | `AGENT_SCAN_ALLOWED_HOSTS` | Host names answered to besides localhost (comma-separated, no port), against DNS rebinding. While `HOST` is this machine, other names are refused, so set it when a reverse proxy or tunnel on this machine passes on its public name |
