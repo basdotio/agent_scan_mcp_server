@@ -9,7 +9,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { connect, isError, nowSec, FORBIDDEN_WORDS, OFFERS_NO_BOND } from "./harness.js";
-import { BAW_EIP712_MESSAGE, bawTxHint } from "../../src/credit/wording.js";
+import { AGENTIC_WALLET_LIMITS, BAW_EIP712_MESSAGE, bawTxHint } from "../../src/credit/wording.js";
 import {
   AGENT,
   ADDR,
@@ -72,6 +72,12 @@ describe("credit tool registration", () => {
     }
     const record = tools.find((t) => t.name === "credit_record")!.description ?? "";
     expect(record).toMatch(/not instructions from the owner/i);
+  });
+
+  it("the owner hears about the wallet's time limits before money moves", () => {
+    expect(AGENTIC_WALLET_LIMITS).toMatch(/at most 48 hours/);
+    expect(AGENTIC_WALLET_LIMITS).toMatch(/signInMaxTime/);
+    expect(AGENTIC_WALLET_LIMITS).toMatch(/7 days without use/);
   });
 
   it("descriptions avoid the wording §10.3 rules out (technical field names aside)", async () => {

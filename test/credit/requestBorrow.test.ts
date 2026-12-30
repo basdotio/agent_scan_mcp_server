@@ -139,6 +139,13 @@ describe("request_borrow", () => {
     expect(out.instructions.join("\n")).toContain("will not count as a qualifying repayment");
   });
 
+  it("says when an Agentic Wallet signs itself out, before the draw is sent", async () => {
+    const { client } = await connect({ [ROUTE.borrow]: () => borrowQuote(), [ROUTE.loans]: () => noLoans() });
+    const text = payload(await borrow(client)).instructions.join("\n");
+    expect(text).toContain("sign-in lasts at most 48 hours");
+    expect(text).toContain("Developer Mode goes off after 7 days without use");
+  });
+
   it("reminds about other active borrowings at the end", async () => {
     const { client } = await connect({
       [ROUTE.borrow]: () => borrowQuote(),

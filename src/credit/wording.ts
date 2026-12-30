@@ -50,6 +50,17 @@ export const bawTxHint = (chainId: string): string =>
   `With the owner's yes, or inside the rules they set, run \`baw contract-call execute --requestId <requestId> --json\`.`;
 
 /**
+ * What can stop an Agentic Wallet between a draw and its repayment: a draw counts toward a
+ * higher line only from day 7, past the sign-in and at the edge of Developer Mode. Read from a
+ * real wallet with `baw` on 2026-12-31.
+ */
+export const AGENTIC_WALLET_LIMITS =
+  "Agentic Wallet, before this draw: its sign-in lasts at most 48 hours (`signInMaxTime` in `baw wallet settings --json` says when it ends) " +
+  "and Developer Mode goes off after 7 days without use, so both may be off on the day of the repayment. Only the owner can bring them back: " +
+  "tell them now which day and time you will repay and that they will have to scan the sign-in code again, check the day before, " +
+  "and if the wallet is not ready then, tell them at once; anyone can repay, also on https://credit.bas.io.";
+
+/**
  * The `--message` shape Binance's `baw sign-message` takes (binance-skills-hub,
  * binance-agentic-wallet/external-sign.md): a full EIP-712 signing request naming the wallet,
  * not the bare typed data. Instruction text for the owner's wallet only — this service never

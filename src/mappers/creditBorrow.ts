@@ -30,7 +30,7 @@ import { formatUtc, optTimestamp } from "../credit/format.js";
 import { qualifyTime } from "../credit/qualify.js";
 import type { CreditDeployment } from "../credit/deployment.js";
 import { MIN_BORROW_GAS, requireGasAtLeast, toPendingTx, type PendingTx } from "../credit/pendingTx.js";
-import { bawTxHint, HOSTED_NOTICE } from "../credit/wording.js";
+import { AGENTIC_WALLET_LIMITS, bawTxHint, HOSTED_NOTICE } from "../credit/wording.js";
 import { type Raw, optNum } from "./coerce.js";
 
 const DAY_SECONDS = 86_400;
@@ -152,6 +152,7 @@ function borrowInstructions(q: BorrowQuoteOut, tx: PendingTx): string[] {
     termAdvice(q),
     `Sent by the owner or its delegate, with a gas limit of ${tx.gas}; do not lower it, or the transaction fails.`,
     bawTxHint(tx.chain_id),
+    AGENTIC_WALLET_LIMITS,
     HOSTED_NOTICE,
   ];
 }
