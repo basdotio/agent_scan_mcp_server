@@ -23,7 +23,7 @@ const inputShape = {
   ),
   to: Recipient.describe(
     "Address that receives the borrowed USDC; any non-zero address except the pool contract itself (the pool " +
-      "rejects a borrow to itself). Mixed case must be a valid EIP-55 checksum. The owner should confirm it.",
+      "rejects a borrow to itself). Mixed case must be a valid EIP-55 checksum. It must be an address the owner named or confirms.",
   ),
 };
 

@@ -7,8 +7,8 @@
 并帮 agent 的 owner 使用 **BAS Credit** 额度（BSC 上的 USDC）。
 
 薄封装：底层调用 `erc8004` 后端 REST API，不直连数据库。查询工具只读。BAS Credit 工具不持钥、
-不签名、不广播：只返回待签交易（to / data / value / gas）和 EIP-712 同意书，由 owner 自己核对、
-签名、用自己的钱包发出；返回前逐笔核对是否发往配置的 BSC 主网（链 56）BAS Credit 合约。
+不签名、不广播：只返回待签交易（to / data / value / gas）和 EIP-712 同意书，由 owner（或在 owner 定好的规则内行事的 agent）
+核对、签名、用自己的钱包发出；返回前逐笔核对是否发往配置的 BSC 主网（链 56）BAS Credit 合约。
 
 ## 设计文档
 
@@ -37,7 +37,7 @@
 ### BAS Credit 工具
 
 只有配置了 `AGENT_SCAN_CREDIT_*` 部署（见下文）才能用，否则每次调用都拒绝。返回交易的工具，
-交易一经 owner 发出就动用真实资金，agent 只应在 owner 明确同意时调用。
+交易一经 owner 或 agent 发出就动用真实资金，agent 只应在 owner 明确同意这一步、或在 owner 定好的规则（金额、期限、用途）之内调用。
 
 每条额度都要缴 5 USDC 押金，从 5 USDC 起；还款记录可以把它提到 25 USDC。再开一条额度，同一个
 owner 也一样，仍从 5 USDC 起并要缴押金。额度结束、没有在借且押金缴满 4 天后，押金退回缴押金的

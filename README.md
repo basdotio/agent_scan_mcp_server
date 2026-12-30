@@ -39,7 +39,8 @@ each one targets the configured BAS Credit contracts on BSC mainnet (chain 56).
 
 They work only when the `AGENT_SCAN_CREDIT_*` deployment is configured (see below);
 otherwise every call is refused. Tools that return a transaction move real funds once the
-owner sends it, so an agent should call them only with the owner's explicit agreement.
+owner or the agent sends it, so an agent should call them only with the owner's explicit
+agreement to that action, or inside rules the owner set (how much, how long, what for).
 
 Every line needs a 5 USDC bond and starts at 5 USDC; the repayment record can raise it to
 25 USDC. A line opened again also starts at 5 USDC with a bond, for the same owner too. The

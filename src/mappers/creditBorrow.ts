@@ -147,7 +147,7 @@ function borrowInstructions(q: BorrowQuoteOut, tx: PendingTx): string[] {
       : "The backend gave no due time; if it is not repaid by the due time and the grace period, anyone may mark it not repaid on time, and the mark is permanent.";
   return [
     `Borrow ${q.principal_u} USDC for ${q.term_days} day(s), fee ${q.fee_u} USDC (the full fee is charged even if repaid early); ${q.due_u} USDC is due.`,
-    `Recipient: ${q.to} (any address except the pool itself can receive it; the owner should confirm it).`,
+    `Recipient: ${q.to} (any address except the pool itself can receive it; it must be one the owner named or confirms).`,
     due,
     termAdvice(q),
     `Sent by the owner or its delegate, with a gas limit of ${tx.gas}; do not lower it, or the transaction fails.`,

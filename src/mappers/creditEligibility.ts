@@ -202,16 +202,16 @@ function consentSteps(consent: ConsentTypedData | null): string[] {
   }
   const deadline = optTimestamp(consent.message.deadline);
   return [
-    "The owner signs the consent with EIP-712 themselves: it agrees that the BAS Credit treasury sponsors a " +
+    "The wallet that owns the agent signs the consent with EIP-712: it agrees that the BAS Credit treasury sponsors a " +
       "credit line for this agent; the signature itself moves no funds." +
       submitBy(deadline),
     "Binance Agentic Wallet: first turn on Developer Mode in the Binance App (Agentic Wallet page → settings at " +
       "the top right → Developer Mode; check with `baw wallet settings --json` that devMode.enabled is true), then " +
       `preview with \`baw sign-message preview --binanceChainId ${consent.domain.chainId} --signType EIP712 --message '${BAW_EIP712_MESSAGE}' --json\`` +
-      " (--message must be the whole signing request naming the wallet, not the consent alone). After the owner " +
-      "confirms, run `baw sign-message execute --requestId <requestId> --json`: it returns `signature` (hex " +
+      " (--message must be the whole signing request naming the wallet, not the consent alone). With the owner's " +
+      "yes, or inside the rules they set, run `baw sign-message execute --requestId <requestId> --json`: it returns `signature` (hex " +
       "without 0x) and `signatureRecovery`; pass them to request_line as consent_sig and consent_sig_recovery.",
     "Once signed, call request_line (agent_id, consent, consent_sig) to get the transaction that opens the line; " +
-      "the owner sends it and pays the gas.",
+      "the same wallet sends it and pays the gas.",
   ];
 }
