@@ -11,7 +11,7 @@ export type { CreditDeployment } from "../config.js";
 
 export const CREDIT_NOT_CONFIGURED =
   "BAS Credit tools are not configured: this service has no BAS Credit contract addresses, so for " +
-  "safety all 7 credit tools are unavailable (no backend request is made, and no transaction or consent is " +
+  "safety all 8 credit tools are unavailable (no backend request is made, and no transaction or consent is " +
   "returned). Ask the operator of this service to set the AGENT_SCAN_CREDIT_* environment variables.";
 
 /** Thrown when the credit tools are called without a configured deployment. */

@@ -12,6 +12,7 @@ owner 也一样，仍从 5 USDC 起并要缴押金。额度结束、没有在借
 |---|---|---|
 | `credit_record` | `GET /agent/credit/check`，有在借时加 `GET /agent/credit/loans?status=active`（每次最多为 `AGENT_SCAN_CREDIT_RECORD_LOAN_LOOKUPS` 个 agent 拉） | 额度、还款记录、每笔在借（含 `loan_id`）、提额进度、是否有未按期归还。`agent_id` / `address` / `name` 三选一。只读。每条记录带 `exists`（agent ID 是否在池所用的 8004 注册表里；为 `false` 时附说明"未注册"）与 `line.owner`（额度持有人）；按 `address` / `name` 查时另返回 `wallet`（该地址作为借款时 owner 的按时、晚还、未按期归还笔数与 `repaid_on_time`；名字无人持有时为 `null`），可以按 owner 筛查 |
 | `credit_eligibility` | `GET /agent/credit/eligibility` | 状态（第一次正常是 `need_bond`，押金到位后是 `ready`）、档位、C 组每项检查、`missing`（正常为 `[]`）、下一步、待签同意书（EIP-712）、`need_bond` 时附缴押金的两笔待发交易 |
+| `request_register` | `GET /agent/credit/check?address=`（只在给了 `owner` 且没有 `another` 时） | 还没有 agent 时注册 ERC-8004：不给 `owner` 返回网站链接 `site_link`，给了返回 `register(string)` 待发交易。交易由本服务自己生成，不经后端 |
 | `request_line` | `POST /agent/credit/line` | 提交 owner 签好的同意书，拿到 `firstLine` 待发交易；答复里同样有 C 组检查和 `missing` |
 | `request_borrow` | `GET /agent/credit/tx/borrow` | 报价与 `borrow` 待发交易 |
 | `request_repay` | `GET /agent/credit/tx/repay`，再加 `loans?status=active` 与 `check` | 应还金额与 `approve` + `repay` 两笔待发交易 |
@@ -38,7 +39,7 @@ owner 也一样，仍从 5 USDC 起并要缴押金。额度结束、没有在借
 
 - `.env.example` 里已填好主网部署的六个值（来自合约仓库 `deployments/56.json`，押金金额读自链上 `InviteBond.amount()`），`test/deployFiles.test.ts` 核对它们与两份 README 一致。
 - 链固定为 BSC 主网（`56`），不用配置：每笔交易的 `chain_id` 和同意书域的 `chainId` 都必须是 56。旧配置里的 `AGENT_SCAN_CREDIT_CHAIN_ID` 不再需要，可以删掉；留着的话只能是 `56`，其他值启动失败（不会被悄悄忽略）。
-- 六个部署变量（四个合约地址、root、押金金额）**全设或全不设**。全不设：服务照常启动（7 个查询工具不受影响），7 个信用工具对任何调用都返回 "BAS Credit tools are not configured …" 的错误，不请求后端、不返回任何交易或同意书（fail closed），启动日志告警。只设了一部分、地址不是非零 20 字节、混合大小写但 EIP-55 校验和不对、四个合约地址有重复、资产不是 BSC USDC、root 编号不是正整数、押金金额不是正的最小单位整数（`5.0`、`5e18` 都不行）：启动直接失败并指出是哪个变量。
+- 六个部署变量（四个合约地址、root、押金金额）**全设或全不设**。全不设：服务照常启动（7 个查询工具不受影响），8 个信用工具对任何调用都返回 "BAS Credit tools are not configured …" 的错误，不请求后端、不返回任何交易或同意书（fail closed），启动日志告警。只设了一部分、地址不是非零 20 字节、混合大小写但 EIP-55 校验和不对、四个合约地址有重复、资产不是 BSC USDC、root 编号不是正整数、押金金额不是正的最小单位整数（`5.0`、`5e18` 都不行）：启动直接失败并指出是哪个变量。
 - 超时：`AGENT_SCAN_TIMEOUT`（毫秒，默认 `10000`）对所有后端请求生效，只有 `eligibility` 和 `line` 两个接口（`credit_eligibility`、`request_line`）取它与 `60000` 中较大的一个：后端答复时可能当场让 Agent Doctor 重测 agent 的端点，最长约 45 秒（`src/backend/client.ts` 的 `timeoutFor`）。
 - 地址统一按小写比较。EIP-712 的 `name` / `version` 用合约常量：资金池 `"BAS Credit"` / `"1"`（同意书的域）；金库 `"BAS Credit Treasury"` / `"1"` 只用于后端签的邀请，owner 不签，本服务不涉及。
 
@@ -71,6 +72,7 @@ owner 也一样，仍从 5 USDC 起并要缴押金。额度结束、没有在借
 - 同意书的提交时限：同意书里的 `deadline` 是拿到后 1 小时，但后端要求它不早于新邀请的到期时间（现在 + 30 分钟，C-9），所以拿到后 30 分钟内要提交 `request_line`。`credit_eligibility` 的说明按 `deadline - 30 分钟` 写出最晚提交时间。
 - `request_line`（成功与带交易的 `INVITE_PENDING`）：`firstLine` 的 `id` 是本 agent，内嵌的同意书与本次提交的逐字段相同、`sponsorId` 是 root、`maxPremiumBps == 0`；展示给 owner 的邀请金额、是否押金、过期时间取自 calldata，并要求与后端 `invite` 一致。
 - `request_delegate`：回显的 `agent_id`、`delegate` 等于请求，`clears` 与"是否零地址"一致，`owner` 是非零地址且不等于要设的代理；`setDelegate(id, delegate)` 的 `id`、`delegate` 与请求一致。
+- `request_register`：注册表地址写死为 BSC 主网 ERC-8004 `0x8004A169FB4a3325136EB29fA0ceB6D2e539a432`（`src/credit/registration.ts`），calldata 与 skill、credit.bas.io 用同一份 `cast calldata` 基准核对（`test/credit/registerVector.json`）。名字最多 60 字、简介最多 500 字，拒绝看不见的字符和像私钥、助记词的内容，报错不回显原文。后端说不清该钱包有哪些 agent 时不给交易；已有 agent 返回 `ALREADY_HAS_AGENT`。名字和简介永久公开，每次都要 owner 明确同意，定好的规则不包括它。
 - `request_leave`：回显的 `agent_id` 等于请求；`bas_line` 必须等于"`sponsor_id` == 配置的 root"；`line_usd`、`bond.amount_usd` 必须正好等于旁边的最小单位金额；`leave(agentId)` 是本 agent。
 - `amount_usd`（档位、邀请、`credit_record` 的额度与未按期归还记录）必须正好等于旁边的金额（邀请按 calldata 里的金额；1 USDC 按 1 美元，`"5.0"` 与 `"5"` 等价），不一致整个结果不返回；没有可比的金额时丢弃 `amount_usd`。
 

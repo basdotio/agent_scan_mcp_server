@@ -35,7 +35,7 @@ d("tools (live backend)", () => {
     await Promise.all([client.connect(c), server.connect(s)]);
   });
 
-  it("lists all 14 tools (7 query + 7 BAS Credit)", async () => {
+  it("lists all 15 tools (7 query + 8 BAS Credit)", async () => {
     const { tools } = await client.listTools();
     const names = tools.map((t) => t.name).sort();
     expect(names).toEqual(
@@ -52,6 +52,7 @@ d("tools (live backend)", () => {
         "request_delegate",
         "request_leave",
         "request_line",
+        "request_register",
         "request_repay",
         "search_agents",
       ].sort(),

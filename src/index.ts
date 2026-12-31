@@ -1,7 +1,7 @@
 /**
  * Agent Scan MCP Server — entry point.
  *
- * Exposes 7 read-only query tools plus 7 BAS Credit tools (which only return
+ * Exposes 7 read-only query tools plus 8 BAS Credit tools (which only return
  * unsigned transactions — no keys, no signing, no broadcasting) over
  * Streamable HTTP (app.ts).
  */
@@ -19,7 +19,7 @@ function logStartup(cfg: Config, dotEnv: DotEnvResult): void {
   for (const { level, text } of exposureNotes(cfg)) console[level](text);
   const credit = cfg.credit.deployment;
   if (credit === null) {
-    console.warn("⚠️  AGENT_SCAN_CREDIT_* not set — the 7 BAS Credit tools refuse every call (values: .env.example)");
+    console.warn("⚠️  AGENT_SCAN_CREDIT_* not set — the 8 BAS Credit tools refuse every call (values: .env.example)");
     return;
   }
   console.log(

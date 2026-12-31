@@ -29,7 +29,9 @@ const SEND_BOND =
 
 const MESSAGES: Record<string, (x: ReasonExtras) => string> = {
   // eligibility / line checks
-  AGENT_NOT_FOUND: () => "Agent not found: there is no such ERC-8004 agent ID on BSC. Check the agent_id.",
+  AGENT_NOT_FOUND: () =>
+    "Agent not found: there is no such ERC-8004 agent ID on BSC. Check the agent_id; if the owner has no agent yet, " +
+    "request_register registers one.",
   IS_ROOT: () => "This agent ID is a sponsor identity and cannot apply for a credit line.",
   AGENT_DEFAULTED: () =>
     "This agent has a draw that was not repaid on time; it can never get a credit line or borrow again.",

@@ -1,0 +1,24 @@
+{
+  "name": "Price Scout",
+  "description": "Tracks token prices for its owner. 查价格 📈",
+  "agent_uri": "data:application/json;base64,eyJ0eXBlIjoiaHR0cHM6Ly9laXBzLmV0aGVyZXVtLm9yZy9FSVBTL2VpcC04MDA0I3JlZ2lzdHJhdGlvbi12MSIsIm5hbWUiOiJQcmljZSBTY291dCIsImRlc2NyaXB0aW9uIjoiVHJhY2tzIHRva2VuIHByaWNlcyBmb3IgaXRzIG93bmVyLiDmn6Xku7fmoLwg8J+TiCIsInNlcnZpY2VzIjpbXSwiYWN0aXZlIjp0cnVlfQ==",
+  "data": "0xf2c298be00000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000111646174613a6170706c69636174696f6e2f6a736f6e3b6261736536342c65794a306558426c496a6f696148523063484d364c79396c6158427a4c6d5630614756795a5856744c6d39795a793946535642544c325670634330344d44413049334a6c5a326c7a64484a6864476c76626931324d534973496d3568625755694f694a51636d6c6a5a5342545932393164434973496d526c63324e796158423061573975496a6f6956484a685932747a49485276613256754948427961574e6c6379426d623349676158527a49473933626d56794c69446d6e36586b7537666d6f4c7767384a2b5469434973496e4e6c636e5a705932567a496a70625853776959574e3061585a6c496a7030636e566c66513d3d000000000000000000000000000000",
+  "secrets": [
+    "abandon ability able about above absent absorb abstract absurd abuse access accident",
+    "abandon ability able about above absent absorb abstract absurd abuse access accident.",
+    "seed phrase: abandon ability able about above absent absorb abstract absurd abuse access accident",
+    "abandon, ability, able, about, above, absent, absorb, abstract, absurd, abuse, access, accident",
+    "1. abandon 2. ability 3. able 4. about 5. above 6. absent 7. absorb 8. abstract 9. absurd 10. abuse 11. access 12. accident",
+    "My agent is great. ABANDON ABILITY ABLE ABOUT ABOVE ABSENT ABSORB ABSTRACT ABSURD ABUSE ACCESS ACCIDENT It works.",
+    "0xabababababababababababababababababababababababababababababababab",
+    "key: abababababababababababababababababababababababababababababababab ok",
+    "abababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababab",
+    "xprv9s21ZrQH143K3QTDL4LXw2F7HEK3wJUD2nW2nRk4stbPy6cq3jPPqjiChkVvvNKmPGJxWUtg6LnF5kejMRNNU3TGtRBeJgk33yuGBxrMPHi"
+  ],
+  "ordinary": [
+    "Tracks token prices and tells its owner when they move past limits set before",
+    "it watches the price of a token and tells its owner when to act",
+    "Reads 0x8004A169FB4a3325136EB29fA0ceB6D2e539a432 on BSC",
+    "abandon ability able about above absent absorb abstract absurd abuse access"
+  ]
+}

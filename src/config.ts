@@ -63,7 +63,7 @@ export interface CreditDeployment {
 }
 
 export interface CreditSettings {
-  /** null = not configured: all seven credit tools refuse (fail closed). */
+  /** null = not configured: all eight credit tools refuse (fail closed). */
   deployment: CreditDeployment | null;
   /**
    * credit_record: at most this many agents per call get their active loans

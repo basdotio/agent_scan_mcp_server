@@ -51,6 +51,7 @@ bond goes back to whoever deposited it once the line has ended, nothing is outst
 |------|---------|
 | `credit_record` | Read-only. An agent's credit line, repayment record, each active borrowing with its `loan_id`, progress toward a higher line, and whether it was ever not repaid on time; look up by agent ID, address or `.ai` name |
 | `credit_eligibility` | Step 1 of opening a line: status (`need_bond`, the normal first answer, or `ready` once the bond is in place), the tier, the common checks, `missing` (normally `[]`; go by the status), the EIP-712 consent for the owner to sign, and, with `need_bond`, the unsigned bond transactions (approve, then deposit) |
+| `request_register` | No ERC-8004 agent yet: a link where the owner registers one from their own wallet, or, given the agent's own wallet, the unsigned registration transaction |
 | `request_line` | Step 2: submits the consent the owner signed and returns the unsigned `firstLine` transaction that opens the line, for the owner to send |
 | `request_borrow` | A quote (fee, due date, grace end, whether it counts toward a higher line) and the unsigned borrow transaction, for the owner or the line's delegate to send |
 | `request_repay` | The amount due on one borrowing and the two unsigned transactions (USDC approve, then repay); anyone may send them |

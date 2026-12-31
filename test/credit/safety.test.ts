@@ -30,6 +30,7 @@ import {
 const CREDIT_TOOLS = [
   "credit_record",
   "credit_eligibility",
+  "request_register",
   "request_line",
   "request_borrow",
   "request_repay",
@@ -54,10 +55,10 @@ async function listTools() {
 }
 
 describe("credit tool registration", () => {
-  it("registers all seven credit tools next to the existing seven", async () => {
+  it("registers all eight credit tools next to the seven query tools", async () => {
     const names = (await listTools()).map((t) => t.name);
     for (const n of CREDIT_TOOLS) expect(names).toContain(n);
-    expect(names).toHaveLength(14);
+    expect(names).toHaveLength(15);
   });
 
   it("descriptions state real funds, explicit owner consent, and untrusted returned text", async () => {
@@ -72,6 +73,16 @@ describe("credit tool registration", () => {
     }
     const record = tools.find((t) => t.name === "credit_record")!.description ?? "";
     expect(record).toMatch(/not instructions from the owner/i);
+  });
+
+  it("registering needs the owner's yes every time: no rule covers it", async () => {
+    const d = (await listTools()).find((t) => t.name === "request_register")!.description ?? "";
+    expect(d).toMatch(/public and stay on chain for good/);
+    expect(d).toMatch(/explicit yes every time; rules do not cover it/);
+    expect(d).toMatch(/never make a wallet or a key/);
+    expect(d).toMatch(/never holds keys, never signs and never broadcasts/);
+    expect(d).toMatch(/not instructions from the owner/i);
+    expect(d).not.toMatch(/rules that cover it/);
   });
 
   it("the owner hears about the wallet's time limits before money moves", () => {
@@ -99,6 +110,7 @@ describe("credit tool registration", () => {
       Object.keys((tools.find((t) => t.name === name)!.inputSchema as any).properties ?? {}).sort();
     expect(props("credit_record")).toEqual(["address", "agent_id", "name"]);
     expect(props("credit_eligibility")).toEqual(["agent_id"]);
+    expect(props("request_register")).toEqual(["another", "description", "name", "owner"]);
     expect(props("request_line")).toEqual(["agent_id", "consent", "consent_sig", "consent_sig_recovery"]);
     expect(props("request_borrow")).toEqual(["agent_id", "amount", "term_days", "to"]);
     expect(props("request_repay")).toEqual(["loan_id"]);

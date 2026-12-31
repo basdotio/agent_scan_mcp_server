@@ -47,6 +47,7 @@ owner 也一样，仍从 5 USDC 起并要缴押金。额度结束、没有在借
 |------|------|
 | `credit_record` | 只读。agent 的额度、还款记录、每笔在借（含 `loan_id`）、提额进度、是否有未按期归还；按 agent ID、地址或 `.ai` 名字查 |
 | `credit_eligibility` | 开额度第 1 步：状态（第一次正常是 `need_bond`，押金到位后是 `ready`）、档位、C 组检查、`missing`（正常为 `[]`，以状态为准）、待 owner 签的 EIP-712 同意书，`need_bond` 时附缴押金的两笔待发交易（先 approve 再 deposit） |
+| `request_register` | 还没有 ERC-8004 agent 时：返回 owner 用自己钱包注册的网页链接；给了 agent 自己的钱包则返回注册的待发交易 |
 | `request_line` | 第 2 步：提交 owner 签好的同意书，返回开额度的 `firstLine` 待发交易，由 owner 发出 |
 | `request_borrow` | 报价（费用、到期时间、宽限期结束、是否计入提额）和借款待发交易，由 owner 或额度代理发出 |
 | `request_repay` | 一笔在借的应还金额和两笔待发交易（先 USDC approve 再 repay），任何人都可以发 |

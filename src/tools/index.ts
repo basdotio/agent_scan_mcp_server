@@ -9,6 +9,7 @@ import { registerGetJob } from "./getJob.js";
 import { registerGetLeaderboard } from "./getLeaderboard.js";
 import { registerCreditRecord } from "./creditRecord.js";
 import { registerCreditEligibility } from "./creditEligibility.js";
+import { registerRequestRegister } from "./requestRegister.js";
 import { registerRequestLine } from "./requestLine.js";
 import { registerRequestBorrow } from "./requestBorrow.js";
 import { registerRequestRepay } from "./requestRepay.js";
@@ -29,6 +30,7 @@ export function registerAllTools(server: McpServer, client: BackendClient): void
   // unsigned transactions; nothing here holds keys, signs or broadcasts.
   registerCreditRecord(server, client);
   registerCreditEligibility(server, client);
+  registerRequestRegister(server, client);
   registerRequestLine(server, client);
   registerRequestBorrow(server, client);
   registerRequestRepay(server, client);
